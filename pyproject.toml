@@ -32,6 +32,13 @@ ml = [
     "scikit-learn>=1.5",
     "statsmodels>=0.14",
 ]
+news = [
+    "duckdb>=2.0.0",
+    "huggingface-hub>=2.4.0",
+    # 01_data/fill_reuters_bodies.qmd: fetch archived pages and extract article text
+    "requests>=2.32",
+    "trafilatura>=2.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.8,<0.13"]

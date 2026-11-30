@@ -1,0 +1,2255 @@
+---
+title: "All the News 2.0: quality control"
+subtitle: "Decide what to keep, fix or flag before building gold and macro news features"
+date: 2026-11-17
+execute:
+  warning: false
+---
+
+## Purpose
+
+`01_all_the_news_1_eda.qmd` described the dataset. This notebook turns what we saw into **QC decisions**, each backed by a check, and ends by saving a clean subset to `01_data/processed/` so later notebooks never rescan the 5 GB.
+
+The notebook is built a few cells at a time: run a section, read the output, record the decision, then add the next section.
+
+## Known so far
+
+From the first look (`01_all_the_news_1_eda.qmd`) and checks run while setting up this notebook:
+
+| Finding | Evidence | Likely QC action |
+|---|---|---|
+| 12,577 empty rows (no publication, title or text), all dated 2019-03-08 | `publication IS NULL` | Drop |
+| Washington Post has no body text | median 0 chars, 94% short | Drop |
+| Reuters, CNBC, Economist have dates only, no time of day | `share_with_time` = 0 | Assign to next trading day |
+| NYT and Business Insider have real timestamps | `share_with_time` > 0.96 | Apply 4pm ET cutoff |
+| Business Insider only has real volume from July 2019 | monthly count jumps 24x | Exclude, or use only from mid 2019 |
+| CNBC volume doubles from early 2019 | monthly ratio 1.5 to 1.7 in Feb, Mar 2019 | Normalize by outlet volume |
+| Reuters volume dips mid 2018 to mid 2019, spikes Mar 2020 | `Market News` section falls from ~18.5k to ~2.4k per half year | Investigate (QC1) |
+| Reuters' daily gold report has title tag `PRECIOUS-` and URL slug `global-precious` | 2,349 reports; slug catches all 2,261 tagged titles plus 88 untagged | Use the URL slug as the gold report identifier |
+| Reuters section labels are unreliable for gold | the same daily report is filed under `Gold Market Report`, `Market News`, `Commodities` and a mislabeled `First Republic News` | Do not filter gold by section |
+| Gold keyword hits include sports and company names | Olympics coverage (also under `Intel`), `BRIEF-` items such as "Midas Gold appoints director" | Exclude by tag and section (QC5) |
+| Reuters URL slugs carry `update-N-` versions | sample URLs | Dedup rule (QC2) |
+
+## Roadmap
+
+| Step | Question | Output |
+|---|---|---|
+| QC0 | Which outlets and rows are in scope? | Row count waterfall |
+| QC1 | Are volume breaks real news or scraping changes? | Per outlet "trusted windows" |
+| QC2 | How many duplicates and story updates? | Dedup rule |
+| QC3 | Is the body text usable? | Short body and boilerplate rules |
+| QC4 | Which trading day does each article belong to? | `trade_date` column |
+| QC5 | How do we identify gold articles reliably? | Gold flag + precision estimate |
+| QC6 | How do we identify Fed and macro articles? | Macro flag + precision estimate |
+| QC7 | Save the clean subset and daily counts | `atn_articles`, `atn_outlet_daily`, `atn_events_daily` parquet files |
+
+## Decision log
+
+Filled in as each step is done.
+
+| Step | Decision | Reason |
+|---|---|---|
+| QC0 | Keep Reuters, CNBC, NYT, Economist, Business Insider (1,414,629 rows). Drop empty rows and Washington Post | Only outlets with business coverage and real text |
+| QC1 | Reuters `Market News` and `Financials` are largely missing from 2018H2 to 2019H1 | Scraping change: other sections hold steady |
+| QC1 | Do not use raw article counts across 2018 to 2019 as an attention measure | Counts move with what was scraped, not with the news |
+| QC1 | Treat the Reuters daily gold report (`global-precious`) as the main gold series | Report on 88.5% of trading days (944 of 1,067); worst month Oct 2018 at 65% |
+| QC1 | Days without a report are missing, not zero | About 1 trading day in 9 has no report; counting it as zero would invent quiet days |
+| QC1 | Exclude `BRIEF-` items from gold sentiment | Company press items about miners, not the gold price |
+| QC2 | Dedup within each outlet on (normalized title, date, first 300 chars of body) | Removes true copies: Reuters wire and web pairs (11.5% of Reuters), NYT live blog snapshots (3.2%) |
+| QC2 | Do not dedup on title alone | CNBC has 7,530 same title rows but only 2,252 true copies (recurring columns) |
+| QC2 | Daily gold features use averages or flags, never counts | Unique gold reports per day went from ~1.9 to 4.0 in 2019H2 because of scrape density, not news |
+| QC3 | Flag `is_brief` (title starts with `BRIEF-`) and exclude from gold and macro sentiment | 24.3% of Reuters rows; company press summaries, not market news |
+| QC3 | Drop rows hit by DROP rules: BI paywall stubs, Economist 404 pages, Reuters rating agency statements | No usable text or not news (BI 9.2%, others under 0.5%) |
+| QC3 | Apply STRIP rules to make `article_clean`; Reuters dateline searched in the first 600 chars | Removes datelines, bylines, footers and tracking code without cutting story text |
+| QC3 | Keep rows with short or empty bodies for headline features; flag `body_usable` = clean body >= 300 chars, not BRIEF, not DROP | Headlines still carry information when the body is missing |
+| QC3 | Flag CNBC rows with a Reuters dateline in the first 600 chars as `syndicated_from = 'Reuters'` | 55,732 rows (23.4% of CNBC) are Reuters stories; counting them under CNBC double counts Reuters |
+| QC4 | `trade_date` = first trading day on or after the effective date, using GLD trading dates | Every focus row gets a date; maximum lag 4 days (holiday weekends) |
+| QC4 | Date only outlets (Reuters, CNBC, Economist): effective date = the next calendar day | Publication time unknown, so assume after the close; costs about one day of timeliness, never leaks |
+| QC4 | NYT: stored times are New York time; before 4pm counts for the same day, otherwise the next day | Timestamps match three Fed announcements to the minute |
+| QC4 | Business Insider: read stored times as New York time even though they are probably UTC | Conservative: can only make articles later, never earlier |
+| QC4 | Flag NYT live pages (same normalized title 3 or more times on one day) and exclude them from features | Title is the final version but the time is the first, so the title can carry later news (489 pages, 1.7% of NYT) |
+| QC5 | Gold candidates need gold, bullion or precious metal in the title or first 500 chars, or the `global-precious` URL slug | Other commodities and unrelated news never enter |
+| QC5 | Exclude sports and consumer noise: sports sections, sport and consumer words, and "wins / takes / strikes ... gold" titles without a finance word | Olympic medals, Amex Gold Card, figurative "strike gold"; the finance word check keeps stories like "Barrick to take $429 mln charge at gold project" |
+| QC5 | Exclude BRIEF items after stripping version prefixes; exclude CNBC copies of the Reuters gold report | Fixes the REFILE-BRIEF miss; CNBC copies would fill only 5 extra days |
+| QC5 | Two relevance tiers: core (price, flows) for sentiment; broad (adds miners and gold industry news) for attention | Industry news is gold related but its tone says nothing about gold's direction |
+| QC5 | Core = Reuters gold report + CNBC gold desk + SPOT GOLD flash alerts + body rule stories with gold in the title (4,810 stories) | Fresh sample: body rule core precision 0.73 with gold in the title vs 0.47 body only; overall core about 93% precise, no pure noise |
+| QC5 | Broad = core + broad body rule, title or body (8,567 stories) | About 89% gold related on the fresh sample |
+| QC5 | Core gold is effectively a Reuters + CNBC signal | NYT, Business Insider and Economist add 55 core stories combined; their gold mentions are mostly in passing |
+| QC5 | Hand labels: 100 design + 50 validation articles in `01_data/processed/qc5_gold_*.csv` | Design labels built the rules; validation labels measured them on unseen data |
+| QC5 | Core gold coverage: at least one core story on 99.6% to 100% of trading days | Combining sources closes the gaps of the Reuters report alone (84% to 98%) |
+| QC6 | Macro scope is US Fed policy and US economic data only; dollar from FRED, geopolitics and disease from the GPR, EPU and disease indices | Gold reacts to foreign news mainly through the dollar, which market data measures directly |
+| QC6 | Keep the Fed keyword family | Fed stories spike 3.6x to 4.4x on FOMC days in every year |
+| QC6 | Event shocks from headline word bursts: share 5x its previous 60 day mean, z >= 8, 15+ headlines, 2+ outlets; sized by excess headlines; moved to the next trading day | Finds Brexit, elections, attacks and coronavirus without a hand made list and without look ahead |
+| QC6 | Drop bursts in category `other`; per day and category keep the largest excess | Lists and unexplained words carry no event; words of one event should not add up |
+| QC6 | Event categories are keyword based and partly noisy (Olympics labeled terror) | Accepted for now; trade and disease shocks are the ones gold headlines mention (50% and 33% of shock days) |
+| QC6 | Fed core excludes Fed regulation, Treasury Department business, the Fed Circuit court, market wraps and foreign titles; wraps and foreign titles become `macro_mention` | Each error class was found in the 90 design or 30 validation labels |
+| QC6 | Data core needs a US word in the title, or US words outnumbering foreign ones (at least 2) in the first 1,500 chars | Removes Dutch, Kenyan and Hong Kong GDP stories from the US data family |
+| QC6 | Final macro tiers: 12,018 Fed core, 2,935 data core only, 5,304 mention stories | Core precision 0.85 design; fresh estimate before the last two fixes 50% Fed core, 92% data core, so treat Fed core as a noisy attention count |
+| QC6 | Driver tags on core gold stories from the title and first 600 chars; "trade war" masked from the geo tag | Records why gold moved; yearly shares match the known history (trade 2019, disease 2020) |
+| QC7 | One clean table: DROP rules and dedup remove rows; BRIEF, live page, syndicated and `body_usable` are flags | Features decide how to use flagged rows instead of losing them |
+| QC7 | Save gold or macro articles with clean text, per outlet daily totals and topic counts, and event shocks | Topic shares over outlet totals are robust to the scrape density changes of QC1 and QC2 |
+| QC7 | Fill missing Reuters bodies from the Wayback Machine (Reuters as fallback), joined on URL; `body_source` marks recovered rows | The gold report body was missing in 70%, 99% and 66% of 2016 to 2018; 1,226 of 1,227 URLs recovered, control similarity 1.0 (`01_data/fill_reuters_bodies.qmd`) |
+| QC7 | Gold tone can use full text and headlines; flash alerts stay headline only | After filling, every core gold source except flashes has a usable body in every year |
+
+## Setup
+
+`gold.data.all_the_news.connect()` defines two DuckDB views over the raw Parquet files: `atn_raw` (every row) and `atn` (empty rows removed). It adds `article_id`, a parsed `ts`, `has_time` and `n_chars`.
+
+```{python}
+import duckdb
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from gold.data.all_the_news import FOCUS, connect
+
+con = connect()
+
+def q(sql: str) -> pd.DataFrame:
+    return con.sql(sql).df()
+
+# Running record of how many rows survive each QC step
+qc_log: list[dict] = []
+
+def log_step(step: str, where: str, note: str = "") -> int:
+    """Count rows in atn_raw that pass `where`, and record it in qc_log."""
+    n = con.sql(f"SELECT count(*) FROM atn_raw WHERE {where}").fetchall()[0][0]
+    qc_log.append({"step": step, "rows": n, "where": where, "note": note})
+    return n
+
+FOCUS_SQL = ", ".join(repr(p) for p in FOCUS)
+print(FOCUS)
+```
+
+## QC0: scope
+
+Start from every row and narrow to the outlets that matter for gold and macro news. Each line is cumulative.
+
+```{python}
+log_step("raw", "TRUE")
+log_step("drop empty rows", "publication IS NOT NULL")
+log_step("drop Washington Post (no text)",
+         "publication IS NOT NULL AND publication <> 'Washington Post'")
+log_step("focus outlets only", f"publication IN ({FOCUS_SQL})",
+         "Reuters, CNBC, NYT, Economist, Business Insider")
+
+waterfall = pd.DataFrame(qc_log)[["step", "rows", "note"]]
+waterfall["dropped"] = -waterfall["rows"].diff().fillna(0).astype(int)
+waterfall
+```
+
+**Result:** 2,688,878 raw rows become 1,414,629 after dropping the 12,577 empty rows, the 40,882 Washington Post rows and all non focus outlets. The five focus outlets are a little over half of the usable rows, and Reuters alone is 840,094 of them.
+
+## QC1: volume breaks
+
+First, flag every month where an outlet's count moves by more than 40% from the month before. April 2020 is excluded because the scrape stopped on April 2.
+
+```{python}
+breaks = q(f"""
+    WITH m AS (
+        SELECT publication, date_trunc('month', ts) AS mth, count(*) AS n
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+        GROUP BY ALL
+    ),
+    r AS (
+        SELECT *, n / lag(n) OVER (PARTITION BY publication ORDER BY mth) AS ratio
+        FROM m
+    )
+    SELECT publication, mth::DATE AS month, n, round(ratio, 2) AS ratio_vs_prev
+    FROM r
+    WHERE (ratio > 1.4 OR ratio < 0.7) AND mth < DATE '2020-04-01'
+    ORDER BY publication, mth
+""")
+breaks
+```
+
+**Result:** 9 flagged months. Business Insider jumps 24x in July 2019 (before that it barely exists in the scrape). CNBC spikes in April 2018, then steps up for good in February and March 2019. Reuters drops 35% in June 2018, recovers in June 2019 (1.68x), and jumps again in March 2020, which matches the COVID news surge.
+
+Then, for Reuters, split volume by section per half year. If one section disappears while the others hold steady, the break is a scraping or site change, not a real drop in news.
+
+```{python}
+reuters_sections = q("""
+    SELECT year(ts) || 'H' || CASE WHEN month(ts) <= 6 THEN 1 ELSE 2 END AS half,
+           count(*)                                          AS total,
+           count(*) FILTER (WHERE section = 'Market News')   AS market_news,
+           count(*) FILTER (WHERE section = 'Financials')    AS financials,
+           count(*) FILTER (WHERE section = 'Bonds News')    AS bonds,
+           count(*) FILTER (WHERE section = 'Commodities')   AS commodities,
+           count(*) FILTER (WHERE section = 'Business News') AS business,
+           count(*) FILTER (WHERE section = 'World News')    AS world
+    FROM atn
+    WHERE publication = 'Reuters'
+    GROUP BY 1
+    ORDER BY 1
+""")
+reuters_sections
+```
+
+**Result:** The 2018H2 drop is concentrated in two sections: `Market News` falls from 18,552 to 2,427 and `Financials` from 9,007 to 2,502, while `Business News` and `World News` hold steady or grow. That pattern points to a scraping or site change, not less news.
+
+Last, the same split for gold headlines only. This shows where gold coverage lives and whether it drops with `Market News`.
+
+```{python}
+gold_by_section = q(r"""
+    WITH g AS (
+        SELECT year(ts) || 'H' || CASE WHEN month(ts) <= 6 THEN 1 ELSE 2 END AS half,
+               coalesce(section, '(none)') AS section
+        FROM atn
+        WHERE publication = 'Reuters'
+          AND regexp_matches(lower(title), '\bgold\b|bullion|precious metal')
+    )
+    PIVOT g ON half USING count(*) GROUP BY section
+""")
+half_cols = [c for c in gold_by_section.columns if c != "section"]
+gold_by_section["total"] = gold_by_section[half_cols].sum(axis=1)
+gold_by_section.sort_values("total", ascending=False).head(12)
+```
+
+**Result:** Gold headlines are spread over many sections. `Market News` (1,859) and `Gold Market Report` (1,235) are the largest, but `Sports News`, `Olympics News` and `Intel` (mostly Olympic medals) add several hundred false positives, peaking in Olympic years. The `First Republic News` rows turn out to be Reuters gold reports with a wrong section label.
+
+## QC1b: what the gold headlines actually are
+
+Reuters puts a wire tag before many headlines (`PRECIOUS-`, `BRIEF-`, `GLOBAL MARKETS-`). Version prefixes like `UPDATE 1-` and `RPT-` are stripped first so they do not hide the tag.
+
+```{python}
+GOLD_RE = r"\bgold\b|bullion|precious metal"
+PREFIX_RE = r"^((UPDATE \d+|RPT|CORRECTED|REFILE|EXCLUSIVE|WRAPUP \d+)-)+"
+
+tags = q(f"""
+    WITH t AS (
+        SELECT regexp_replace(title, '{PREFIX_RE}', '') AS core
+        FROM atn
+        WHERE publication = 'Reuters' AND regexp_matches(lower(title), '{GOLD_RE}')
+    )
+    SELECT coalesce(nullif(regexp_extract(core, '^([A-Z][A-Z0-9 .&/]+)-', 1), ''), '(no tag)') AS tag,
+           count(*) AS n
+    FROM t
+    GROUP BY 1
+    ORDER BY n DESC
+    LIMIT 12
+""")
+tags
+```
+
+**Result:** `PRECIOUS` (2,250) and `BRIEF` (1,246) are the two big tags; 2,632 gold headlines have no tag.
+
+How to read the tags:
+
+- `PRECIOUS`: the daily gold and precious metals market report. This is what we want.
+- `BRIEF`: short company press items, often about miners with "Gold" in their name. Not about the gold price.
+- `CANADA STOCKS`, `GLOBAL MARKETS`: market wraps that mention gold in passing. Possibly useful later as macro context.
+- `(no tag)`: a mix of sports, mining company news and some gold price stories. Needs a closer look in QC5.
+
+## QC1c: does the daily gold report cover every trading day?
+
+The URL slug `global-precious` is the identifier (it catches all `PRECIOUS-` titles and some untagged ones). Compare the days that have at least one report with GLD trading days over the same window.
+
+```{python}
+from gold.paths import RAW
+
+gld = pd.read_csv(RAW / "GLD_daily_2015_2026.csv", parse_dates=["Date"])
+trading_days = gld.loc[gld["Date"].between("2016-01-01", "2020-03-30"), "Date"]
+
+report_days = pd.to_datetime(q("""
+    SELECT DISTINCT ts::DATE AS d
+    FROM atn
+    WHERE publication = 'Reuters' AND url LIKE '%global-precious%'
+""")["d"])
+
+cov = pd.DataFrame({"trading_day": trading_days})
+cov["has_report"] = cov["trading_day"].isin(report_days)
+monthly_cov = cov.groupby(cov["trading_day"].dt.to_period("M"))["has_report"].mean()
+
+print(f"Trading days with a report: {cov['has_report'].mean():.1%} "
+      f"({cov['has_report'].sum()} of {len(cov)})")
+print(f"Report dates that are not trading days: {(~report_days.isin(trading_days)).sum()}")
+
+ax = monthly_cov.plot(figsize=(10, 3), title="Share of trading days with a Reuters gold report")
+ax.set_ylim(0, 1.05)
+ax.set_xlabel("")
+plt.show()
+```
+
+If coverage stays high (say above 85%) in every month, including mid 2018 to mid 2019, the daily gold report can be the main gold series and the scraping dip does not affect it. Months with low coverage become gaps to flag, not zeros.
+
+**Result:** A report exists on 88.5% of trading days (944 of 1,067). Most months are above 80%; the weakest is October 2018 at 65%, inside the scraping dip, so the dip thins the series but does not remove it. 28 report dates fall on weekends or holidays and will roll to the next trading day in QC4.
+
+## QC2: duplicates and story versions
+
+Four ways to count duplicates, from strict to loose. Each column is "rows that repeat an earlier row" under that rule.
+
+- `dup_url`: same URL.
+- `dup_title_date`: same exact title on the same date.
+- `dup_norm_title_date`: same title after removing version prefixes (`UPDATE 1-`), wire tags (`PRECIOUS-`), case and punctuation.
+- `dup_norm_title_body`: same normalized title **and** the same first 300 characters of body, so a true copy.
+
+```{python}
+def norm_title_sql(col: str = "title") -> str:
+    """SQL expression: title without version prefix and wire tag, lowercase letters and digits only."""
+    no_prefix = f"regexp_replace({col}, '{PREFIX_RE}', '')"
+    no_tag = f"regexp_replace({no_prefix}, '^[A-Z][A-Z0-9 .&/]+-', '')"
+    return f"regexp_replace(lower({no_tag}), '[^a-z0-9]+', '', 'g')"
+
+NORM = norm_title_sql()
+BODY300 = r"left(regexp_replace(coalesce(article, ''), '\s+', ' ', 'g'), 300)"
+
+dups = q(f"""
+    SELECT publication,
+           count(*)                                                      AS n,
+           count(url) - count(DISTINCT url)                              AS dup_url,
+           count(*) - count(DISTINCT (title, ts::DATE))                  AS dup_title_date,
+           count(*) - count(DISTINCT ({NORM}, ts::DATE))                 AS dup_norm_title_date,
+           count(*) - count(DISTINCT ({NORM}, ts::DATE, {BODY300}))      AS dup_norm_title_body
+    FROM atn
+    WHERE publication IN ({FOCUS_SQL})
+    GROUP BY 1
+    ORDER BY n DESC
+""")
+dups["share_true_copy"] = (dups["dup_norm_title_body"] / dups["n"]).round(3)
+dups
+```
+
+**Result:** URLs are unique, so a URL check finds nothing. True copies (same normalized title and body) are 11.5% of Reuters (96,509 rows) and 3.2% of NYT, and close to zero elsewhere. CNBC shows why the body must be part of the key: 7,530 rows share a normalized title but only 2,252 are true copies.
+
+### Where the Reuters duplicates come from
+
+The URL ends in a story ID whose prefix shows how the story was distributed. `idUSL` and `idUSFWN` are wire versions; `idUSKBN` and `idUSKCN` are website versions.
+
+```{python}
+q(r"""
+    SELECT coalesce(nullif(regexp_extract(url, '-id(US[A-Z]{1,3})', 1), ''), '(other)') AS id_prefix,
+           count(*) AS n
+    FROM atn
+    WHERE publication = 'Reuters'
+    GROUP BY 1
+    ORDER BY n DESC
+    LIMIT 8
+""")
+```
+
+**Result:** Wire IDs (`USL`, 304,824) and website IDs (`USKBN` 137,873, `USKCN` 132,278) dominate. `USFWN` (77,450) is mostly BRIEF items.
+
+A few duplicate pairs side by side: same title, same date, same body length, different ID prefix.
+
+```{python}
+pairs = q(r"""
+    WITH g AS (
+        SELECT title, ts::DATE AS d
+        FROM atn
+        WHERE publication = 'Reuters'
+        GROUP BY 1, 2
+        HAVING count(*) = 2
+    ),
+    pick AS (SELECT * FROM g USING SAMPLE 4 ROWS (reservoir, 11))
+    SELECT a.ts::DATE AS date, left(a.title, 60) AS title,
+           regexp_extract(a.url, '-id([A-Z0-9]+)$', 1) AS story_id, a.n_chars, a.section
+    FROM atn a
+    JOIN pick p ON a.title = p.title AND a.ts::DATE = p.d
+    WHERE a.publication = 'Reuters'
+    ORDER BY a.title, story_id
+""")
+pairs
+```
+
+**Result:** Each pair has the same title, date and body length, with one website ID (`KBN`/`KCN`) and one wire ID (`L` or `S`). Reuters publishes most stories twice, so without dedup they would count double.
+
+### NYT repeats are live blogs
+
+NYT duplicates are mostly live pages scraped many times on the same day.
+
+```{python}
+q(f"""
+    SELECT min(title) AS example_title, ts::DATE AS date, count(*) AS copies
+    FROM atn
+    WHERE publication = 'The New York Times'
+    GROUP BY {NORM}, ts::DATE
+    HAVING count(*) > 1
+    ORDER BY copies DESC
+    LIMIT 8
+""")
+```
+
+**Result:** The top NYT repeats are live pages scraped many times in one day, for example "How Super Tuesday Unfolded" (92 copies) and the "Day in Impeachment" pages (50 to 56 each).
+
+### Does dedup explain the extra gold reports in 2019H2?
+
+Compare raw report counts with unique normalized titles and with the number of days covered.
+
+```{python}
+gold_dedup = q(f"""
+    SELECT year(ts) || 'H' || CASE WHEN month(ts) <= 6 THEN 1 ELSE 2 END AS half,
+           count(*)                                   AS reports,
+           count(DISTINCT ({NORM}, ts::DATE))         AS unique_reports,
+           count(DISTINCT ts::DATE)                   AS days
+    FROM atn
+    WHERE publication = 'Reuters' AND url LIKE '%global-precious%'
+    GROUP BY 1
+    ORDER BY 1
+""")
+gold_dedup["unique_per_day"] = (gold_dedup["unique_reports"] / gold_dedup["days"]).round(2)
+gold_dedup
+```
+
+If `unique_reports` stays close to `reports` while `unique_per_day` jumps in 2019H2, the extra reports are real separate intraday editions that the scrape picked up, not duplicates. Then daily gold features must use **per day averages or flags**, never per day counts.
+
+**Result:** Dedup removes almost nothing (526 to 524 in 2019H2), yet unique reports per day rise from about 1.9 to 4.0 from mid 2019. The extra reports are separate intraday editions, so per day counts would mostly measure scrape density.
+
+
+## QC3: body text quality
+
+Three questions: how many bodies are empty or too short to use, what repeated boilerplate is mixed into the text, and whether some outlets carry copies of other outlets' stories.
+
+```{python}
+# QC3a: body length profile per outlet (empty, very short, short, and length percentiles)
+body_profile = q(f"""
+    SELECT publication,
+           count(*)                                  AS n,
+           round(avg((n_chars = 0)::INT), 3)         AS share_empty,
+           round(avg((n_chars < 100)::INT), 3)       AS share_lt100,
+           round(avg((n_chars < 300)::INT), 3)       AS share_lt300,
+           quantile_cont(n_chars, 0.05)::INT         AS p05_chars,
+           quantile_cont(n_chars, 0.50)::INT         AS p50_chars,
+           quantile_cont(n_chars, 0.95)::INT         AS p95_chars
+    FROM atn
+    WHERE publication IN ({FOCUS_SQL})
+    GROUP BY 1
+    ORDER BY n DESC
+""")
+body_profile
+```
+
+**Result:** NYT and Business Insider bodies are long and almost never short. The Economist has 11.5% empty bodies. Reuters has 14.5% of bodies under 300 characters, which QC3b explains.
+
+```{python}
+# QC3b: what are Reuters' short bodies (< 300 chars)? Classify by title pattern,
+# and count how much of all Reuters output is BRIEF items (company press summaries)
+short_kinds = q(r"""
+    SELECT CASE
+             WHEN n_chars = 0                                         THEN 'empty body'
+             WHEN regexp_matches(title, '^(CORRECTED-)?BRIEF-')      THEN 'BRIEF item'
+             WHEN title = upper(title) AND regexp_matches(title, '[A-Z]{4}') THEN 'all caps flash alert'
+             WHEN regexp_matches(title, '^TABLE-')                   THEN 'TABLE'
+             ELSE 'other short story'
+           END AS kind,
+           count(*) AS n
+    FROM atn
+    WHERE publication = 'Reuters' AND n_chars < 300
+    GROUP BY 1
+    ORDER BY n DESC
+""")
+n_brief = q("""
+    SELECT count(*) FILTER (WHERE regexp_matches(title, '^(CORRECTED-)?BRIEF-')) AS brief_items,
+           count(*) AS reuters_rows
+    FROM atn WHERE publication = 'Reuters'
+""")
+print(n_brief.assign(share=lambda d: (d.brief_items / d.reuters_rows).round(3)).to_string(index=False))
+short_kinds
+```
+
+**Result:** BRIEF items are 24.3% of all Reuters rows (204,177) and 101,322 of the short bodies. Only about 15,000 Reuters bodies are truly empty, and the rest are short but real wire stories or flash alerts.
+
+```{python}
+# QC3c: boilerplate finder: the most repeated body openings and endings per outlet.
+# Text that repeats thousands of times is site furniture, not news.
+pd.set_option("display.max_colwidth", 90)
+
+def repeated_text(pub: str, side: str = "tail", width: int = 70, k: int = 4) -> pd.DataFrame:
+    """Most common first or last `width` characters of the body for one outlet."""
+    fn = "right" if side == "tail" else "left"
+    return q(f"""
+        SELECT {fn}(regexp_replace(article, '\\s+', ' ', 'g'), {width}) AS text, count(*) AS n
+        FROM atn
+        WHERE publication = '{pub}' AND n_chars > 0
+        GROUP BY 1
+        ORDER BY n DESC
+        LIMIT {k}
+    """).assign(publication=pub, side=side)
+
+boiler = pd.concat([repeated_text(p, side) for p in FOCUS for side in ("head", "tail")])
+boiler[["publication", "side", "n", "text"]]
+```
+
+**Result:** Each outlet has clear site furniture: Reuters "Source text for Eikon" trailers and live blog pointers, CNBC "Mad Money" footers (4,276), the NYT Opinion footer (5,544), Business Insider tracking code (14,124) and paywall stubs, and Economist newsletter and 404 pages. The CNBC heads also include Reuters live blog pointers, the first hint that CNBC carries Reuters stories.
+
+```{python}
+# QC3d: draft cleaning rules and how many rows each one hits, per outlet.
+# STRIP: remove the matched text from the body. DROP: remove the whole row.
+STRIP = {
+    # Dateline may follow bullet points or an "(Adds ...)" note, so search the first 600 chars
+    # (widened after QC3g; the narrow version only looked at the first 80)
+    "reuters_dateline":     r"^.{0,600}?\(Reuters\) - ",
+    "reuters_reporting_by": r"\(?Reporting by [^\n]{0,300}$",
+    "reuters_eikon_source": r"Source text for Eikon:.*$",
+    "cnbc_mad_money":       r"Questions, comments, suggestions for the .Mad Money. website\?.*$",
+    "nyt_opinion_footer":   r"Follow The New York Times Opinion section.*$",
+    "bi_taboola_js":        r"window\._taboola.*$",
+    "bi_copyright":         r"(Copyright 20\d\d\. )?Follow INSIDER on .*$",
+}
+DROP = {
+    "bi_paywall":               r"^(This story requires our BI Prime membership|This story is available exclusively on Business Insider)",
+    "economist_404":            r"^We are unable to find the page",
+    "reuters_rating_statement": r"^\(The following statement was released by the rating agency",
+}
+
+hit_cols = ",\n".join(
+    f"count(*) FILTER (WHERE regexp_matches(article, '{pat}', 's')) AS {name}"
+    for name, pat in {**STRIP, **DROP}.items()
+)
+rule_hits = q(f"""
+    SELECT publication, count(*) AS n, {hit_cols}
+    FROM atn
+    WHERE publication IN ({FOCUS_SQL})
+    GROUP BY 1
+    ORDER BY n DESC
+""").set_index("publication").T
+rule_hits
+```
+
+**Result:** Each rule hits only the outlet it was written for, with one exception: the Reuters dateline and "Reporting by" rules also hit CNBC (55,732 and 46,527 rows with the widened dateline rule), which QC3f to QC3h follow up. With the widened rule the Reuters dateline is found in 756,837 Reuters rows. BI paywall stubs (5,319) and rating agency statements (3,742) are the largest DROP groups.
+
+```{python}
+# QC3e: before and after on a few Reuters bodies, to check the STRIP rules cut only boilerplate
+def strip_sql(col: str = "article") -> str:
+    """SQL expression applying every STRIP rule to `col` (one nested regexp_replace per rule)."""
+    expr = col
+    for pat in STRIP.values():
+        expr = f"regexp_replace({expr}, '{pat}', '', 's')"
+    return f"trim({expr})"
+
+demo = q(f"""
+    SELECT title,
+           left(article, 90)          AS before_head,
+           left({strip_sql()}, 90)    AS after_head,
+           right(article, 110)        AS before_tail,
+           right({strip_sql()}, 110)  AS after_tail
+    FROM (SELECT * FROM atn WHERE publication = 'Reuters' AND article LIKE '%Reporting by%')
+    USING SAMPLE 3 ROWS (reservoir, 2)
+""")
+for _, r in demo.iterrows():
+    print(f"--- {r.title}")
+    print(f"HEAD before: {r.before_head}")
+    print(f"HEAD after:  {r.after_head}")
+    print(f"TAIL before: {r.before_tail}")
+    print(f"TAIL after:  {r.after_tail}\n")
+```
+
+**Result:** Only the dateline at the start and the "Reporting by ... Editing by ..." line at the end are removed; the story text is untouched.
+
+```{python}
+# QC3f: cross outlet copies: CNBC rows that are republished Reuters stories.
+# A CNBC row counts as a copy if its body starts with a Reuters dateline AND a Reuters
+# article with the same normalized title appears within one day. (Slow: ~30 to 60 s.)
+# Uses the NARROW dateline rule (first 80 chars) on purpose; QC3g and QC3h show why it was widened.
+NARROW_DATELINE = r"^[^()]{0,80}\(Reuters\) - "
+cnbc_copies = q(rf"""
+    WITH r AS (
+        SELECT DISTINCT {NORM} AS k, ts::DATE AS d FROM atn WHERE publication = 'Reuters'
+    ),
+    c AS (
+        SELECT {NORM} AS k, ts::DATE AS d,
+               coalesce(regexp_matches(article, '{NARROW_DATELINE}', 's'), false) AS reuters_dateline
+        FROM atn WHERE publication = 'CNBC'
+    )
+    SELECT reuters_dateline,
+           count(*) AS cnbc_rows,
+           count(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM r WHERE r.k = c.k AND r.d BETWEEN c.d - 1 AND c.d + 1
+           )) AS matches_reuters_title
+    FROM c
+    GROUP BY 1
+""")
+cnbc_copies
+```
+
+**Result:** With the narrow rule, 21,644 CNBC rows start with a Reuters dateline and 15,424 of them match a Reuters title within a day. But 25,643 CNBC rows *without* that dateline also match a Reuters title, so the narrow rule misses something.
+
+```{python}
+# QC3g: CNBC rows WITHOUT a Reuters dateline at the very start whose normalized title matches
+# a Reuters article within a day. Are they copies, rewrites, or just generic titles?
+cnbc_lookalikes = q(rf"""
+    WITH r AS (
+        SELECT {NORM} AS k, ts::DATE AS d, min(title) AS reuters_title
+        FROM atn WHERE publication = 'Reuters'
+        GROUP BY 1, 2
+    ),
+    c AS (
+        SELECT {NORM} AS k, ts::DATE AS d, title AS cnbc_title, n_chars,
+               left(regexp_replace(article, '\s+', ' ', 'g'), 110) AS cnbc_body_start
+        FROM atn
+        WHERE publication = 'CNBC'
+          AND NOT coalesce(regexp_matches(article, '^[^()]{{0,80}}\(Reuters\) - ', 's'), false)
+    ),
+    m AS (
+        SELECT DISTINCT ON (c.k, c.d) c.*, r.reuters_title
+        FROM c JOIN r ON r.k = c.k AND r.d BETWEEN c.d - 1 AND c.d + 1
+    )
+    SELECT d AS date, cnbc_title, reuters_title, n_chars, cnbc_body_start
+    FROM m USING SAMPLE 8 ROWS (reservoir, 4571)
+""")
+cnbc_lookalikes
+```
+
+**Result:** All 8 sampled lookalikes are Reuters copies: they carry Reuters wire tags (`UPDATE 1-`) and the dateline sits behind an "(Adds ...)" note, bullet points or a leftover headline fragment ending in `@`. This is why QC3d now searches the first 600 characters for the dateline.
+
+```{python}
+# QC3h: how much of CNBC is Reuters syndication, using the widened dateline rule
+# (Reuters dateline anywhere in the first 600 chars), and how much also matches a Reuters title
+cnbc_syndication = q(rf"""
+    WITH r AS (
+        SELECT DISTINCT {NORM} AS k, ts::DATE AS d FROM atn WHERE publication = 'Reuters'
+    ),
+    c AS (
+        SELECT {NORM} AS k, ts::DATE AS d,
+               coalesce(regexp_matches(article, '{STRIP["reuters_dateline"]}', 's'), false) AS reuters_in_lede
+        FROM atn WHERE publication = 'CNBC'
+    )
+    SELECT reuters_in_lede,
+           count(*) AS cnbc_rows,
+           count(*) FILTER (WHERE EXISTS (
+               SELECT 1 FROM r WHERE r.k = c.k AND r.d BETWEEN c.d - 1 AND c.d + 1
+           )) AS matches_reuters_title
+    FROM c
+    GROUP BY 1
+""")
+cnbc_syndication.assign(share_of_cnbc=lambda d: (d.cnbc_rows / d.cnbc_rows.sum()).round(3))
+```
+
+**Result:** With the widened rule, 55,732 CNBC rows (23.4% of CNBC) are Reuters stories, and 35,647 of them match a Reuters title within a day. The other ~20,000 have no Reuters match, possibly Reuters stories the Reuters scrape missed; check in QC7 whether they fill the mid 2018 gap.
+
+```{python}
+# QC3i: apply all cleaning rules and measure how many rows have a usable body afterwards.
+# Usable = cleaned body >= 300 chars, not a BRIEF item, not hit by a DROP rule.
+drop_any = " OR ".join(f"coalesce(regexp_matches(article, '{p}', 's'), false)" for p in DROP.values())
+
+usable = q(f"""
+    WITH c AS (
+        SELECT publication,
+               length({strip_sql()})                                       AS clean_chars,
+               regexp_matches(title, '^(CORRECTED-)?BRIEF-')               AS is_brief,
+               ({drop_any})                                                AS is_drop
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+    )
+    SELECT publication,
+           count(*)                                                        AS n,
+           round(avg(is_brief::INT), 3)                                    AS share_brief,
+           round(avg(is_drop::INT), 3)                                     AS share_drop_rule,
+           round(avg((coalesce(clean_chars, 0) < 300)::INT), 3)            AS share_short_after_clean,
+           round(avg((NOT is_brief AND NOT is_drop
+                      AND coalesce(clean_chars, 0) >= 300)::INT), 3)       AS share_usable_body,
+           quantile_cont(clean_chars, 0.5)::INT                            AS p50_clean_chars
+    FROM c
+    GROUP BY 1
+    ORDER BY n DESC
+""")
+usable
+```
+
+**Result:** After cleaning, the share of rows with a usable body is NYT 96.9%, CNBC 93.0%, Business Insider 89.7%, Economist 87.4% and Reuters 72.0%. Reuters is lowest mainly because of BRIEF items (24.3%), not because of bad text.
+
+## QC4: trading day assignment
+
+Every article gets a `trade_date`: the first trading day on which a trader could have acted on it. Signals built from day t are traded at t+1, so this date must never be earlier than when the news was actually public.
+
+Rules:
+
+- **Timed outlets (NYT, Business Insider):** same trading day if published before 4pm New York time (the US equity close and GLD's closing price), otherwise the next trading day.
+- **Date only outlets (Reuters, CNBC, Economist):** always the next trading day after the date, because the article could have come out after the close.
+- **Weekends and holidays** roll forward to the next trading day. The trading calendar is the set of GLD trading dates.
+
+The open question is which time zone the stored timestamps are in, so QC4a and QC4b check that first.
+
+```{python}
+# QC4a: hour of day profile for outlets with real timestamps (% of each outlet's timed rows).
+# Used to judge the time zone: a US outlet should publish little between midnight and 6am New York time.
+hours = q("""
+    SELECT hour(ts) AS hour,
+           count(*) FILTER (WHERE publication = 'The New York Times') AS nyt,
+           count(*) FILTER (WHERE publication = 'Business Insider')   AS business_insider
+    FROM atn
+    WHERE has_time AND publication IN ('The New York Times', 'Business Insider')
+    GROUP BY 1
+    ORDER BY 1
+""").set_index("hour")
+hours = (hours / hours.sum() * 100).round(1)
+
+ax = hours.plot(kind="bar", figsize=(10, 3), title="Share of timestamped articles by hour (as stored)")
+ax.set_ylabel("% of outlet's articles")
+plt.show()
+```
+
+**Result:** NYT publishes through the whole New York day, with a spike at 5am (its morning briefings go out at 5:00 New York time) and the fewest articles between 1am and 4am, which fits New York time. Business Insider has almost nothing before 9am and peaks between 1pm and 8pm, the same shape shifted by about 4 hours, which suggests its times are stored in UTC.
+
+```{python}
+# QC4b: anchor the time zone with events whose exact New York time is known:
+# FOMC cut 2019-07-31 2:00pm ET, emergency cut 2020-03-03 10:00am ET, Sunday cut 2020-03-15 5:00pm ET
+fed_events = q(r"""
+    SELECT publication, ts, title
+    FROM atn
+    WHERE publication IN ('The New York Times', 'Business Insider')
+      AND ts::DATE IN (DATE '2019-07-31', DATE '2020-03-03', DATE '2020-03-15')
+      AND regexp_matches(lower(title), '\bfed\b|federal reserve|rate cut|cuts rates|slashes rates')
+    ORDER BY ts::DATE, publication, ts
+""")
+fed_events
+```
+
+**Result:** NYT timestamps match the announcement times to the minute: `14:01:53` for the 2pm cut on 2019-07-31, `09:59:52` for the 10am emergency cut and `17:00:28` for the 5pm Sunday cut, so **NYT times are New York time**. Business Insider's first story on the Sunday cut is stamped `21:27`, which would be 5:27pm New York time if stored in UTC; that supports UTC but does not prove it. Note the NYT row stamped `03:47:45` titled "Stocks Tumble After the Fed Cuts Rates": the cut came six hours later. That is a live page whose title was updated after the stored time (see QC4e).
+
+Business Insider is read as New York time anyway. If its times are really UTC, this pushes articles **later** than they truly were, which costs a little timeliness but can never leak future news. The opposite mistake would leak.
+
+```{python}
+# QC4c: build the trading calendar from GLD and assign every focus article a trade_date:
+#   - NYT and Business Insider with a real time: same day if before 4pm New York time, else next day
+#     (stored times are read as New York time; for BI this is the conservative choice)
+#   - everything else (date only): the next trading day after the date
+#   - then roll forward to the first trading day on or after that date (weekends, holidays)
+from gold.paths import RAW
+
+gld_dates = pd.read_csv(RAW / "GLD_daily_2015_2026.csv", parse_dates=["Date"])[["Date"]]
+con.register("gld_dates_df", gld_dates)
+# Explicit DATE column so the join does not depend on how pandas dates are converted
+con.sql("CREATE OR REPLACE TEMP TABLE trading_cal AS SELECT DISTINCT CAST(Date AS DATE) AS d FROM gld_dates_df")
+
+TIMED = "('The New York Times', 'Business Insider')"
+con.sql(f"""
+    CREATE OR REPLACE TEMP TABLE atn_td AS
+    WITH a AS (
+        SELECT article_id, publication, ts, has_time,
+               CASE
+                   WHEN has_time AND publication IN {TIMED} AND hour(ts) < 16 THEN ts::DATE
+                   ELSE ts::DATE + 1
+               END AS eff_date
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+    )
+    SELECT a.*, c.d AS trade_date
+    FROM a ASOF JOIN trading_cal c ON a.eff_date <= c.d
+""")
+
+lag = q("""
+    SELECT publication,
+           count(*)                                                          AS n,
+           count(*) FILTER (WHERE trade_date IS NULL)                        AS no_trade_date,
+           round(avg((trade_date = ts::DATE)::INT), 3)                       AS same_day,
+           round(avg((trade_date - ts::DATE = 1)::INT), 3)                   AS next_day,
+           round(avg((trade_date - ts::DATE BETWEEN 2 AND 3)::INT), 3)       AS two_three_days,
+           round(avg((trade_date - ts::DATE > 3)::INT), 3)                   AS over_three_days,
+           max(trade_date - ts::DATE)                                        AS max_lag_days
+    FROM atn_td
+    GROUP BY 1
+    ORDER BY n DESC
+""")
+lag
+```
+
+**Result:** Every one of the 1,414,629 focus rows gets a trade date. For the date only outlets about 78% land on the next day and about 20% two to three days later (Friday and weekend dates rolling to Monday); the longest gap is 4 days (holiday weekends). NYT lands on the same day 53% of the time. The Economist has more two to three day gaps (34%) because much of it is dated on weekends.
+
+```{python}
+# QC4d: how often the 4pm cutoff actually moves a timed article to the next day,
+# and how many articles of each outlet are dated on a weekend
+cutoff = q(f"""
+    SELECT publication,
+           count(*) FILTER (WHERE has_time)                                       AS timed,
+           round(avg(CASE WHEN has_time THEN (hour(ts) >= 16)::INT END), 3)       AS share_after_4pm,
+           round(avg((dayofweek(ts) IN (0, 6))::INT), 3)                          AS share_weekend
+    FROM atn_td
+    GROUP BY 1
+    ORDER BY 1
+""")
+cutoff
+```
+
+**Result:** The 4pm cutoff matters: 32% of timed NYT articles and 52% of Business Insider articles (as stored) come after 4pm and move to the next trading day. The Economist is dated on a weekend 29% of the time (its weekly issue), NYT 17%.
+
+```{python}
+# QC4e: NYT live pages: same normalized title many times on one day. Their stored time is when the
+# page was first created, but the title is the LAST version, so it can describe events that had
+# not happened yet at that time (a look ahead risk).
+live = q(f"""
+    WITH k AS (
+        SELECT {NORM} AS k, ts::DATE AS d, count(*) AS copies, min(ts) AS first_ts, min(title) AS title
+        FROM atn
+        WHERE publication = 'The New York Times'
+        GROUP BY 1, 2
+    )
+    SELECT count(*) FILTER (WHERE copies >= 3)          AS live_pages,
+           sum(copies) FILTER (WHERE copies >= 3)       AS live_page_rows,
+           (SELECT count(*) FROM atn WHERE publication = 'The New York Times') AS nyt_rows
+    FROM k
+""")
+print(live.to_string(index=False))
+q("""
+    SELECT ts, title FROM atn
+    WHERE publication = 'The New York Times' AND ts::DATE = DATE '2020-03-03'
+      AND title ILIKE '%stocks tumble after the fed%'
+""")
+```
+
+**Result:** 489 NYT live pages make up 4,344 rows, 1.7% of NYT. Their stored time is when the page was created but the title is its final version, so the title can describe events from later in the day, as in the example. These rows are excluded from features.
+
+```{python}
+# QC4f: does the trade_date shift change the daily gold report coverage from QC1c?
+# Same check as QC1c, but counting a trading day as covered if a report is ASSIGNED to it.
+gold_cov = q("""
+    WITH g AS (
+        SELECT DISTINCT t.trade_date
+        FROM atn_td t JOIN atn a USING (article_id)
+        WHERE a.publication = 'Reuters' AND a.url LIKE '%global-precious%'
+    )
+    SELECT count(*)                                  AS trading_days,
+           count(g.trade_date)                       AS days_with_report,
+           round(count(g.trade_date) / count(*), 3)  AS share_covered
+    FROM trading_cal c
+    LEFT JOIN g ON g.trade_date = c.d
+    WHERE c.d BETWEEN DATE '2016-01-04' AND DATE '2020-03-31'
+""")
+gold_cov
+```
+
+**Result:** 88.5% of trading days (945 of 1,068) have a gold report assigned to them, the same coverage as QC1c, so moving reports to the next trading day does not open new gaps.
+
+## QC5: identifying gold articles
+
+Goal: a gold flag that is precise enough to build daily gold sentiment from. Candidates are sorted into buckets by how reliable the identification is, noise is removed and checked, and the remaining open buckets are read by hand.
+
+```{python}
+# QC5a: sort every gold candidate in the focus outlets into buckets, in priority order:
+#   1 Reuters daily gold report (URL slug global-precious)
+#   2 CNBC gold desk (sections Metals, Futures & Commodities, Gold) that mentions gold
+#   x BRIEF items and sports / consumer noise (excluded, kept here only to count them)
+#   3 other articles with gold in the title
+#   4 gold only in the first 500 chars of the body (weakest signal)
+SPORT_SECTION_RE = r"sport|olympic|rio 2016|winter olympics"
+# Sports and consumer words that make a title noise on their own
+NOISE_WORDS_RE = (
+    r"olympic|medal|world cup|championship|winter games|"
+    r"swimming|archery|skating|skiing|gymnastic|athletics|boxing|cycling|rowing|sailing|dressage|"
+    r"badminton|volleyball|hockey|judo|wrestling|fencing|weightlifting|canoe|tennis|soccer|football|"
+    r"rose gold|gold card|live gold|gold standard|gold rush|golden globe"
+)
+# "wins / takes / strikes ... gold" is sports or figurative speech, UNLESS the title also has a
+# finance word ("Barrick to take $429 mln charge at gold project", "palladium strikes record; gold dips")
+WIN_VERB_RE = r"\b(wins?|won|winning|claims?|clinch\w*|takes?|grabs?|strikes?|reclaims?|seals?|delivers?)\b[^.;]{0,40}\bgold\b"
+FINANCE_RE = (
+    r"\bmines?\b|miners?|mining|producer|operations?|prices?|project|imports?|stocks?|futures|coins?|"
+    r"reserves?|charge|bulls?|bears?|dollar|\bfed\b|markets?|precious-|jewel|ounce|\boz\b|investors?|"
+    r"etf|yen|bullion|compan|shine|sells?|buys?|hedge|case for|bitcoin|crypto|bank|brief-"
+)
+GOLD_DESK = "('Metals', 'Futures & Commodities', 'Gold')"
+
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE gold_cand AS
+    WITH a AS (
+        SELECT article_id, publication, section, title, url, ts,
+               {NORM}                                                         AS k,
+               regexp_matches(lower(title), '{GOLD_RE}')                      AS t_gold,
+               regexp_matches(lower(coalesce(left(article, 500), '')), '{GOLD_RE}') AS lede_gold,
+               url LIKE '%global-precious%'                                   AS is_report,
+               publication = 'CNBC' AND section IN {GOLD_DESK}                AS cnbc_desk,
+               regexp_matches(title, '^(CORRECTED-)?BRIEF-')                  AS is_brief,
+               regexp_matches(lower(coalesce(section, '')), '{SPORT_SECTION_RE}')
+                 OR regexp_matches(lower(title), '{NOISE_WORDS_RE}')
+                 OR (regexp_matches(lower(title), '{WIN_VERB_RE}')
+                     AND NOT regexp_matches(lower(title), '{FINANCE_RE}'))    AS is_noise
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+    )
+    SELECT *,
+           CASE
+               WHEN is_report                             THEN '1 reuters_gold_report'
+               WHEN cnbc_desk AND (t_gold OR lede_gold)   THEN '2 cnbc_gold_desk'
+               WHEN is_brief AND (t_gold OR lede_gold)    THEN 'x brief'
+               WHEN is_noise AND (t_gold OR lede_gold)    THEN 'x sports_consumer_noise'
+               WHEN t_gold                                THEN '3 other_gold_title'
+               WHEN lede_gold                             THEN '4 gold_in_lede_only'
+           END AS bucket
+    FROM a
+    WHERE is_report OR t_gold OR lede_gold
+""")
+
+buckets = q("""
+    SELECT bucket, publication, count(DISTINCT (k, ts::DATE)) AS unique_articles
+    FROM gold_cand
+    GROUP BY 1, 2
+""").pivot(index="bucket", columns="publication", values="unique_articles").fillna(0).astype(int)
+buckets["total"] = buckets.sum(axis=1)
+buckets
+```
+
+**Result:** Gold candidates fall into four kept buckets: 2,294 Reuters gold reports, 1,206 CNBC gold desk stories, 3,731 other stories with gold in the title and 5,637 with gold only in the lede. 1,822 BRIEF items and 2,725 sports or consumer stories are set aside.
+
+
+```{python}
+# QC5b: CNBC gold desk: what share of each section is about gold vs other metals,
+# and a sample of titles to judge how gold focused the desk is
+cnbc_desk = q(rf"""
+    SELECT section,
+           count(*)                                                          AS articles,
+           count(*) FILTER (WHERE regexp_matches(lower(title), '{GOLD_RE}')) AS gold_in_title,
+           count(*) FILTER (WHERE regexp_matches(lower(title), 'silver|copper|platinum|palladium')) AS other_metal_title,
+           count(*) FILTER (WHERE regexp_matches(lower(title), 'oil|crude|gas|corn|wheat|soy')) AS energy_ag_title
+    FROM atn
+    WHERE publication = 'CNBC' AND section IN {GOLD_DESK}
+    GROUP BY 1
+    ORDER BY articles DESC
+""")
+print(cnbc_desk.to_string(index=False), "\n")
+
+q("""
+    SELECT ts::DATE AS date, section, title
+    FROM (SELECT * FROM gold_cand WHERE bucket = '2 cnbc_gold_desk')
+    USING SAMPLE 12 ROWS (reservoir, 4571)
+    ORDER BY date
+""")
+```
+
+**Result:** The CNBC Metals and Futures & Commodities sections are mostly gold (638 of 703 and 509 of 658 titles name gold), so the whole desk counts as gold coverage.
+
+```{python}
+# QC5c: what is in bucket 3 (other gold titles)? Top wire tags per outlet
+q(rf"""
+    SELECT publication,
+           coalesce(nullif(regexp_extract(regexp_replace(title, '{PREFIX_RE}', ''),
+                                          '^([A-Z][A-Z0-9 .&/]+)-', 1), ''), '(no tag)') AS tag,
+           count(DISTINCT (k, ts::DATE)) AS unique_articles
+    FROM gold_cand
+    WHERE bucket = '3 other_gold_title'
+    GROUP BY 1, 2
+    QUALIFY row_number() OVER (PARTITION BY publication ORDER BY unique_articles DESC) <= 6
+    ORDER BY publication, unique_articles DESC
+""")
+```
+
+**Result:** Bucket 3 is mostly untagged stories, plus CNBC's 994 copies of the Reuters PRECIOUS report and some CANADA STOCKS and GLOBAL MARKETS wraps that mention gold.
+
+```{python}
+# QC5d: sample 25 bucket 3 titles (Reuters and CNBC only) to read through
+q("""
+    SELECT ts::DATE AS date, publication, section, title
+    FROM (SELECT * FROM gold_cand
+          WHERE bucket = '3 other_gold_title' AND publication IN ('Reuters', 'CNBC'))
+    USING SAMPLE 25 ROWS (reservoir, 7)
+    ORDER BY publication, date
+""")
+```
+
+**Result:** The sample mixes price stories, commentary, and miner or industry news (mine approvals, reserves, ETF holdings tables), so bucket 3 needs relevance tiers, not a single yes or no flag.
+
+```{python}
+# QC5e: can CNBC's copies of the Reuters gold report fill days the Reuters scrape missed?
+# Coverage of trading days (by trade_date from QC4) with Reuters reports alone vs Reuters + CNBC copies.
+cov_fill = q(r"""
+    WITH rep AS (
+        SELECT t.trade_date,
+               max((a.publication = 'Reuters' AND a.url LIKE '%global-precious%')::INT)  AS reuters,
+               max((a.publication = 'CNBC'
+                    AND regexp_matches(regexp_replace(a.title, '^((UPDATE \d+|RPT|CORRECTED|REFILE)-)+', ''),
+                                       '^PRECIOUS-'))::INT)                           AS cnbc_copy
+        FROM atn_td t JOIN atn a USING (article_id)
+        WHERE (a.publication = 'Reuters' AND a.url LIKE '%global-precious%')
+           OR (a.publication = 'CNBC' AND a.title LIKE '%PRECIOUS-%')
+        GROUP BY 1
+    )
+    SELECT year(c.d)                                                AS year,
+           count(*)                                                 AS trading_days,
+           round(avg(coalesce(r.reuters, 0)), 3)                    AS reuters_only,
+           round(avg(greatest(coalesce(r.reuters, 0), coalesce(r.cnbc_copy, 0))), 3) AS reuters_plus_cnbc,
+           sum((coalesce(r.reuters, 0) = 0 AND coalesce(r.cnbc_copy, 0) = 1)::INT)    AS days_filled_by_cnbc
+    FROM trading_cal c
+    LEFT JOIN rep r ON r.trade_date = c.d
+    WHERE c.d BETWEEN DATE '2016-01-04' AND DATE '2020-03-31'
+    GROUP BY 1
+    ORDER BY 1
+""")
+cov_fill
+```
+
+**Result:** CNBC copies of the Reuters report fill only 5 extra days, all in 2019, so they are excluded to avoid counting the same report twice.
+
+```{python}
+# QC5f: check the excluded noise bucket is really noise: sample Reuters titles from it
+q("""
+    SELECT ts::DATE AS date, section, title
+    FROM (SELECT * FROM gold_cand WHERE bucket = 'x sports_consumer_noise' AND publication = 'Reuters')
+    USING SAMPLE 15 ROWS (reservoir, 3)
+    ORDER BY date
+""")
+```
+
+**Result:** The excluded bucket is sports and Olympics, as intended. One industry story slipped in (Tanzanian small scale miners), an acceptable loss.
+
+### QC5g: hand labeling sample
+
+Keyword rules cannot tell a gold price story from a mining company story or a passing mention. A labeled random sample measures how precise each bucket is and which story types it contains.
+
+```{python}
+# QC5g: draw a labeling sample: one row per unique story (normalized title + date),
+# stratified by bucket and outlet, with the opening of the body to help judge each row.
+# CNBC copies of the Reuters gold report (PRECIOUS-) are left out: they duplicate bucket 1.
+from gold.paths import PROCESSED
+
+SAMPLE_PLAN = [  # (bucket, publication, n)
+    ("3 other_gold_title", "Reuters", 40),
+    ("3 other_gold_title", "CNBC", 30),
+    ("4 gold_in_lede_only", "Reuters", 10),
+    ("4 gold_in_lede_only", "CNBC", 5),
+    ("4 gold_in_lede_only", "The New York Times", 5),
+    ("2 cnbc_gold_desk", "CNBC", 10),
+]
+
+parts = []
+for bucket, pub, n in SAMPLE_PLAN:
+    parts.append(q(f"""
+        WITH u AS (
+            SELECT g.*, a.article
+            FROM gold_cand g JOIN atn a USING (article_id)
+            WHERE g.bucket = '{bucket}' AND g.publication = '{pub}'
+              AND NOT regexp_matches(g.title, 'PRECIOUS-')
+            QUALIFY row_number() OVER (PARTITION BY g.k, g.ts::DATE ORDER BY g.article_id) = 1
+        )
+        SELECT article_id, bucket, publication, ts::DATE AS date, section, title,
+               left(regexp_replace(coalesce(article, ''), '\\s+', ' ', 'g'), 300) AS body_start
+        FROM u
+        USING SAMPLE {n} ROWS (reservoir, 4571)
+    """))
+
+label_sample = pd.concat(parts, ignore_index=True)
+label_sample["label"] = ""   # fill in: price / flows / miner / other / noise
+label_sample["note"] = ""
+
+out = PROCESSED / "qc5_gold_label_sample.csv"
+if out.exists():
+    print(f"{out.name} already exists, not overwriting (delete it to redraw)")
+else:
+    label_sample.to_csv(out, index=False)
+    print(f"Wrote {len(label_sample)} rows to {out}")
+label_sample.groupby(["bucket", "publication"]).size()
+```
+
+**Result:** The 100 row labeling sample already exists and is not redrawn: 10 desk, 70 bucket 3 and 20 bucket 4 stories.
+
+
+### QC5h: relevance tiers and body rules
+
+Two gold flags with different strictness. **Core** (tier 1: price and flows) feeds gold sentiment; **broad** (tiers 1 and 2: adds miners and gold industry news) feeds gold attention. Bucket 1 (Reuters gold reports), bucket 2 (CNBC gold desk) and SPOT GOLD flash alerts are kept by source; everything else is decided by vocabulary in the full title and body.
+
+```{python}
+# QC5h-1: read the hand labels back and map them to relevance tiers:
+#   tier 1 core gold market (price, flows) -> sentiment and attention
+#   tier 2 gold industry (miner, industry)  -> attention; sentiment only if it tests well
+#   tier 3 not gold (noise)                 -> dropped
+labels = pd.read_csv(PROCESSED / "qc5_gold_label_sample.csv")
+TIER = {"price": 1, "flows": 1, "miner": 2, "industry": 2, "noise": 3}
+labels["tier"] = labels["label"].map(TIER)
+assert labels["tier"].notna().all(), "unknown label in the CSV"
+
+pd.crosstab([labels["bucket"], labels["publication"]], labels["tier"], margins=True)
+```
+
+**Result:** Half the labeled stories are tier 1 (price or flows), a third are tier 2 (miners and industry) and 16 are noise. Reuters bucket 3 is mostly tier 2, CNBC bucket 3 is mostly tier 1, and all five NYT lede only stories are noise.
+
+```{python}
+# QC5h-2: count vocabulary in the FULL title + body of each labeled article.
+# If tiers use different words, a body rule can sort articles the titles alone cannot.
+PRICE_RE = r"spot gold|gold prices?|per ounce|an ounce|/oz|gold futures|safe[- ]haven|bullion"
+FLOWS_RE = (r"demand|premiums?|discounts?|reserves?|imports?|exports?|\betfs?\b|holdings|"
+            r"central bank|jewell?ery|coins?")
+MINER_RE = r"\bmines?\b|miners?|mining|production|output|exploration|acquisition|shareholders?"
+
+def vocab_counts_sql(text: str = "lower(title || ' ' || coalesce(article, ''))") -> str:
+    """SQL select list: counts of gold, price, flows and miner words in `text`."""
+    return f"""
+        len(regexp_extract_all({text}, '\\bgold\\b|bullion'))  AS n_gold,
+        len(regexp_extract_all({text}, '{PRICE_RE}'))          AS n_price,
+        len(regexp_extract_all({text}, '{FLOWS_RE}'))          AS n_flows,
+        len(regexp_extract_all({text}, '{MINER_RE}'))          AS n_miner"""
+
+con.register("label_ids", labels[["article_id"]])
+vocab = q(f"SELECT article_id, {vocab_counts_sql()} FROM label_ids JOIN atn USING (article_id)")
+lab_v = labels.merge(vocab, on="article_id")
+
+lab_v.groupby("tier")[["n_gold", "n_price", "n_flows", "n_miner"]].median()
+```
+
+**Result:** Median word counts separate the tiers: price and flows words appear only in tier 1 and miner words only in tier 2, which is what the body rules use.
+```{python}
+# QC5h-3: two body rules, scored against the labels (buckets 3 and 4 only; bucket 2 is kept by source)
+#   strict (tier 1): >= 2 gold mentions, >= 2 price/flows words, and more price/flows than miner words
+#   broad (tier 1+2): strict, OR >= 3 gold mentions, OR >= 2 gold mentions with >= 2 miner words
+def strict_rule(d):
+    pf = d["n_price"] + d["n_flows"]
+    return (d["n_gold"] >= 2) & (pf >= 2) & (pf > d["n_miner"])
+
+def broad_rule(d):
+    return strict_rule(d) | (d["n_gold"] >= 3) | ((d["n_gold"] >= 2) & (d["n_miner"] >= 2))
+
+def score(pred, target) -> dict:
+    tp, fp, fn = (pred & target).sum(), (pred & ~target).sum(), (~pred & target).sum()
+    return {"true_pos": tp, "false_pos": fp, "false_neg": fn,
+            "precision": round(tp / (tp + fp), 2), "recall": round(tp / (tp + fn), 2)}
+
+ev = lab_v[lab_v["bucket"] != "2 cnbc_gold_desk"].copy()
+# SPOT GOLD flash alerts have no body, so they are kept by title (like buckets 1 and 2), not by the body rule
+FLASH_RE = r"^\*?SPOT GOLD"
+ev["flash"] = ev["title"].str.contains(FLASH_RE, regex=True)
+ev["strict"] = ev["flash"] | strict_rule(ev)
+ev["broad"] = ev["flash"] | broad_rule(ev)
+
+rule_scores = pd.DataFrame({
+    "strict vs tier 1":   score(ev["strict"], ev["tier"] == 1),
+    "broad vs tier 1+2":  score(ev["broad"], ev["tier"] <= 2),
+}).T
+print(rule_scores.to_string(), "\n")
+
+# The mistakes, to see what the rules get wrong
+cols = ["label", "n_gold", "n_price", "n_flows", "n_miner", "title"]
+print("Strict rule, wrongly flagged:")
+print(ev.loc[ev["strict"] & (ev["tier"] != 1), cols].to_string(index=False), "\n")
+print("Strict rule, missed:")
+print(ev.loc[~ev["strict"] & (ev["tier"] == 1), cols].to_string(index=False))
+```
+
+**Result:** On the design labels the strict rule finds tier 1 with precision 0.84 and recall 0.90, and the broad rule finds tier 1 or 2 with 0.95 and 0.95. False hits are industry stories about benchmarks and ETFs; misses are opinion pieces with few price words.
+
+### QC5i: apply the gold flags to every candidate
+
+```{python}
+# QC5i-1: apply both gold flags to every candidate.
+#   kept by source: Reuters gold report (bucket 1), CNBC gold desk (bucket 2), SPOT GOLD flash alerts
+#   kept by body rule: buckets 3 and 4, scored on the full title + body (QC5h rules, in SQL)
+#   always out: BRIEF items (version prefix stripped first, fixing the REFILE-BRIEF miss),
+#               sports / consumer noise, and CNBC copies of the Reuters gold report
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE gold_flagged AS
+    WITH c AS (
+        SELECT g.article_id, g.publication, g.bucket, g.k, g.ts, g.title,
+               regexp_matches(regexp_replace(g.title, '{PREFIX_RE}', ''), '^BRIEF-')     AS is_brief2,
+               regexp_matches(g.title, '{FLASH_RE}')                                     AS is_flash,
+               g.publication = 'CNBC' AND regexp_matches(g.title, 'PRECIOUS-')           AS is_cnbc_copy,
+               {vocab_counts_sql("lower(a.title || ' ' || coalesce(a.article, ''))")}
+        FROM gold_cand g JOIN atn a USING (article_id)
+        WHERE g.bucket IN ('1 reuters_gold_report', '2 cnbc_gold_desk',
+                           '3 other_gold_title', '4 gold_in_lede_only')
+    ),
+    r AS (
+        SELECT *,
+               n_gold >= 2 AND (n_price + n_flows) >= 2 AND (n_price + n_flows) > n_miner AS body_strict,
+               (n_gold >= 2 AND (n_price + n_flows) >= 2 AND (n_price + n_flows) > n_miner)
+                 OR n_gold >= 3 OR (n_gold >= 2 AND n_miner >= 2)                        AS body_broad
+        FROM c
+        WHERE NOT is_brief2 AND NOT is_cnbc_copy
+    )
+    SELECT *,
+           CASE WHEN bucket = '1 reuters_gold_report' THEN 'report'
+                WHEN bucket = '2 cnbc_gold_desk'      THEN 'desk'
+                WHEN is_flash                         THEN 'flash'
+                ELSE 'body' END                                                        AS kept_by,
+           bucket IN ('1 reuters_gold_report', '2 cnbc_gold_desk') OR is_flash OR body_strict AS gold_core,
+           bucket IN ('1 reuters_gold_report', '2 cnbc_gold_desk') OR is_flash OR body_broad  AS gold_broad
+    FROM r
+""")
+
+# Unique stories (normalized title + date within each outlet) per flag
+flag_counts = q("""
+    SELECT publication,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_core)                  AS core,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_broad AND NOT gold_core) AS broad_only,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_broad)                 AS broad_total
+    FROM gold_flagged
+    GROUP BY 1
+    ORDER BY broad_total DESC
+""")
+print(flag_counts.to_string(index=False), "\n")
+
+# How each core story got in
+q("""
+    SELECT kept_by, publication, count(DISTINCT (k, ts::DATE)) AS core_stories
+    FROM gold_flagged WHERE gold_core
+    GROUP BY 1, 2 ORDER BY 1, 2
+""")
+```
+
+**Result:** Before Option A, core holds 6,228 stories: 2,294 reports, 1,206 desk stories, 148 flashes and 2,580 kept by the body rule.
+
+```{python}
+# QC5i-2: core and broad gold stories per year, and the share of trading days with at least
+# one core story (by trade_date from QC4), compared with the Reuters gold report alone
+by_year = q("""
+    WITH s AS (
+        SELECT DISTINCT f.publication, f.k, f.ts::DATE AS d, f.gold_core, f.gold_broad,
+               f.kept_by = 'report' AS is_report, t.trade_date
+        FROM gold_flagged f JOIN atn_td t USING (article_id)
+    ),
+    days AS (                     -- one row per trading day that has any gold story
+        SELECT trade_date,
+               max(is_report::INT) AS has_report,
+               max(gold_core::INT) AS has_core
+        FROM s GROUP BY 1
+    ),
+    cov AS (                      -- coverage of the trading calendar, per year
+        SELECT year(c.d)                                     AS year,
+               count(*)                                      AS trading_days,
+               round(avg(coalesce(days.has_report, 0)), 3)   AS days_with_report,
+               round(avg(coalesce(days.has_core, 0)), 3)     AS days_with_core
+        FROM trading_cal c
+        LEFT JOIN days ON days.trade_date = c.d
+        WHERE c.d BETWEEN DATE '2016-01-04' AND DATE '2020-03-31'
+        GROUP BY 1
+    ),
+    stories AS (                  -- story counts, per publication year
+        SELECT year(d)                               AS year,
+               count(*) FILTER (WHERE gold_core)     AS core_stories,
+               count(*) FILTER (WHERE gold_broad)    AS broad_stories
+        FROM s GROUP BY 1
+    )
+    SELECT cov.*, stories.core_stories, stories.broad_stories
+    FROM cov LEFT JOIN stories USING (year)
+    ORDER BY year
+""")
+by_year
+```
+
+**Result:** With all sources combined there is at least one core story on 99.6% to 100% of trading days, against 84% to 98% for the Reuters report alone.
+
+
+### QC5j: fresh validation sample
+
+The QC5h scores were measured on the same labels used to design the rules, so they are optimistic. A new sample drawn from the rules' output gives an honest precision estimate.
+
+```{python}
+# QC5j: fresh validation sample from the rule output, NOT overlapping the QC5g sample:
+#   30 stories the body rule calls core, 20 it calls broad only.
+# Labeled the same way (price / flows / miner / industry / noise) to report honest precision.
+done_ids = set(labels["article_id"])
+con.register("done_ids", pd.DataFrame({"article_id": sorted(done_ids)}))
+
+val_parts = []
+for name, cond, n in [("core_by_body", "gold_core", 30),
+                      ("broad_only_by_body", "gold_broad AND NOT gold_core", 20)]:
+    val_parts.append(q(f"""
+        WITH u AS (
+            SELECT f.*, a.article
+            FROM gold_flagged f JOIN atn a USING (article_id)
+            WHERE f.kept_by = 'body' AND {cond}
+              AND f.article_id NOT IN (SELECT article_id FROM done_ids)
+            QUALIFY row_number() OVER (PARTITION BY f.publication, f.k, f.ts::DATE ORDER BY f.article_id) = 1
+        )
+        SELECT article_id, '{name}' AS rule_group, publication, ts::DATE AS date, title,
+               left(regexp_replace(coalesce(article, ''), '\\s+', ' ', 'g'), 300) AS body_start
+        FROM u
+        USING SAMPLE {n} ROWS (reservoir, 2026)
+    """))
+
+val_sample = pd.concat(val_parts, ignore_index=True)
+val_sample["label"] = ""
+val_sample["note"] = ""
+
+val_out = PROCESSED / "qc5_gold_validation_sample.csv"
+if val_out.exists():
+    print(f"{val_out.name} already exists, not overwriting (delete it to redraw)")
+else:
+    val_sample.to_csv(val_out, index=False)
+    print(f"Wrote {len(val_sample)} rows to {val_out}")
+val_sample.groupby(["rule_group", "publication"]).size()
+```
+
+**Result:** The 50 row validation sample already exists: 30 core by body and 20 broad only by body stories, none of them in the design sample.
+
+### QC5k: final gold flags
+
+Option A: body rule stories count as **core** only when gold is in the title. Stories that mention gold only in the body go to the **broad** flag.
+
+```{python}
+# QC5k-1: honest precision from the fresh validation sample (QC5j), by rule group and by
+# where "gold" appears. Option A keeps body rule stories in CORE only if gold is in the title.
+val = pd.read_csv(PROCESSED / "qc5_gold_validation_sample.csv")
+val["tier"] = val["label"].map(TIER)
+assert val["tier"].notna().all(), "unknown label in the validation CSV"
+val["gold_in_title"] = val["title"].str.lower().str.contains(GOLD_RE, regex=True)
+
+summary = (val.assign(where=lambda d: d["gold_in_title"].map({True: "gold in title", False: "gold in body only"}))
+              .groupby(["rule_group", "where"])
+              .agg(n=("tier", "size"),
+                   core_share=("tier", lambda t: round((t == 1).mean(), 2)),
+                   gold_related_share=("tier", lambda t: round((t <= 2).mean(), 2)),
+                   noise=("tier", lambda t: int((t == 3).sum()))))
+print(summary.to_string(), "\n")
+
+core_a = val[(val["rule_group"] == "core_by_body") & val["gold_in_title"]]
+print(f"Option A core body rule precision: {(core_a['tier'] == 1).mean():.2f} "
+      f"(n = {len(core_a)}, noise = {(core_a['tier'] == 3).sum()})")
+```
+
+**Result:** On fresh data the core body rule is 0.73 precise when gold is in the title and only 0.47 when gold is only in the body, well below the 0.84 on the design labels. This is the reason for Option A: body rule stories count as core only with gold in the title.
+
+```{python}
+# QC5k-2: final flags with Option A, saved as a new table gold_final (safe to rerun).
+#   gold_core_a  = kept by source (report, desk, flash) OR (body rule core AND gold in the title)
+#   gold_broad   = unchanged (source OR broad body rule, title or body)
+con.sql("""
+    CREATE OR REPLACE TEMP TABLE gold_final AS
+    SELECT *,
+           kept_by IN ('report', 'desk', 'flash')
+             OR (body_strict AND bucket = '3 other_gold_title')  AS gold_core_a
+    FROM gold_flagged
+""")
+
+final_counts = q("""
+    SELECT publication,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_core_a)                    AS core,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_broad AND NOT gold_core_a) AS broad_only,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE gold_broad)                     AS broad_total
+    FROM gold_final
+    GROUP BY 1
+    ORDER BY broad_total DESC
+""")
+print(final_counts.to_string(index=False), "\n")
+
+# Trading day coverage with the final core flag (same structure as QC5i-2)
+q("""
+    WITH s AS (
+        SELECT DISTINCT f.publication, f.k, f.ts::DATE AS d, f.gold_core_a, f.gold_broad,
+               f.kept_by = 'report' AS is_report, t.trade_date
+        FROM gold_final f JOIN atn_td t USING (article_id)
+    ),
+    days AS (
+        SELECT trade_date, max(is_report::INT) AS has_report, max(gold_core_a::INT) AS has_core
+        FROM s GROUP BY 1
+    ),
+    cov AS (
+        SELECT year(c.d)                                     AS year,
+               count(*)                                      AS trading_days,
+               round(avg(coalesce(days.has_report, 0)), 3)   AS days_with_report,
+               round(avg(coalesce(days.has_core, 0)), 3)     AS days_with_core
+        FROM trading_cal c
+        LEFT JOIN days ON days.trade_date = c.d
+        WHERE c.d BETWEEN DATE '2016-01-04' AND DATE '2020-03-31'
+        GROUP BY 1
+    ),
+    stories AS (
+        SELECT year(d) AS year,
+               count(*) FILTER (WHERE gold_core_a) AS core_stories,
+               count(*) FILTER (WHERE gold_broad)  AS broad_stories
+        FROM s GROUP BY 1
+    )
+    SELECT cov.*, stories.core_stories, stories.broad_stories
+    FROM cov LEFT JOIN stories USING (year)
+    ORDER BY year
+""")
+```
+
+**Result:** Option A leaves 4,810 core stories (2,947 Reuters, 1,808 CNBC, 55 from the other three outlets) and 8,567 broad. Core coverage stays at 99.6% to 100% of trading days.
+
+## QC6: identifying Fed and macro articles
+
+Goal: a macro flag for building daily Fed and macro news features. Same approach as QC5: candidate families, noise checks, a labeled sample, and rules scored on fresh data.
+
+```{python}
+# QC6a: macro topic families matched in the TITLE, counted as unique stories per outlet.
+# A story can match several topics. Topics follow the gold drivers in the project plan.
+MACRO_TOPICS = {
+    "fed_policy": r"federal reserve|\bfed\b|fomc|powell|yellen|rate hikes?|rate cuts?|interest rates?|monetary policy",
+    "inflation":  r"inflation|consumer prices|\bcpi\b|\bpce\b|price index",
+    "growth_jobs": r"payrolls|jobless|unemployment|jobs report|\bgdp\b|recession|economic growth|"
+                   r"retail sales|factory activity|manufacturing|\bpmi\b|economy",
+    "rates_bonds": r"treasur(y|ies)|bond yields?|\byields?\b|10-year|yield curve",
+    "dollar_fx":  r"\bdollar\b|forex|\bfx\b|currenc(y|ies)|\byuan\b|\byen\b|\beuro\b",
+    "geo_trade":  r"tariffs?|trade war|trade talks|trade deal|sanctions?|north korea|\biran\b|brexit",
+}
+
+topic_cols = ",\n".join(
+    f"regexp_matches(lower(title), '{pat}') AS {name}" for name, pat in MACRO_TOPICS.items()
+)
+con.sql(f"""
+    CREATE OR REPLACE TEMP TABLE macro_cand AS
+    SELECT article_id, publication, section, title, ts, {NORM} AS k,
+           regexp_matches(title, '^(CORRECTED-)?BRIEF-') OR
+           regexp_matches(regexp_replace(title, '{PREFIX_RE}', ''), '^BRIEF-') AS is_brief,
+           {topic_cols}
+    FROM atn
+    WHERE publication IN ({FOCUS_SQL})
+""")
+
+count_cols = ",\n".join(
+    f"count(DISTINCT (k, ts::DATE)) FILTER (WHERE {name} AND NOT is_brief) AS {name}"
+    for name in MACRO_TOPICS
+)
+topic_counts = q(f"""
+    SELECT publication,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE NOT is_brief) AS all_stories,
+           {count_cols}
+    FROM macro_cand
+    GROUP BY 1
+    ORDER BY all_stories DESC
+""")
+topic_counts
+```
+
+**Result:** Geopolitics and trade, the dollar, and the Fed are the largest title families. The dollar is covered by FRED and geopolitics by the GPR index, so the rest of QC6 focuses on the Fed and US macro data.
+
+```{python}
+# QC6b: how ambiguous is "fed"? Sample Fed policy titles that do NOT contain a clearly
+# monetary phrase (federal reserve, fomc, powell, yellen, rate hike/cut, monetary policy)
+q(r"""
+    SELECT publication, ts::DATE AS date, section, title
+    FROM (SELECT * FROM macro_cand
+          WHERE fed_policy AND NOT is_brief
+            AND NOT regexp_matches(lower(title),
+                'federal reserve|fomc|powell|yellen|rate hikes?|rate cuts?|monetary policy'))
+    USING SAMPLE 20 ROWS (reservoir, 11)
+    ORDER BY publication, date
+""")
+```
+
+**Result:** Most "fed" titles without a policy word are still about the Fed, but the sample also shows foreign central banks following the Fed, Fed regulation (living wills), Fed board nominations and market wraps. These cases shape the buckets in QC6f and the fixes in QC6g.
+
+```{python}
+# QC6c: where does Fed news live? Top sections (Reuters, CNBC, NYT) and top Reuters wire tags
+# for stories that match the Fed policy topic
+fed_sections = q("""
+    SELECT publication, coalesce(section, '(none)') AS section,
+           count(DISTINCT (k, ts::DATE)) AS fed_stories
+    FROM macro_cand
+    WHERE fed_policy AND NOT is_brief
+      AND publication IN ('Reuters', 'CNBC', 'The New York Times')
+    GROUP BY 1, 2
+    QUALIFY row_number() OVER (PARTITION BY publication ORDER BY fed_stories DESC) <= 6
+    ORDER BY publication, fed_stories DESC
+""")
+print(fed_sections.to_string(index=False), "\n")
+
+q(rf"""
+    SELECT coalesce(nullif(regexp_extract(regexp_replace(title, '{PREFIX_RE}', ''),
+                                          '^([A-Z][A-Z0-9 .&/]+)-', 1), ''), '(no tag)') AS tag,
+           count(DISTINCT (k, ts::DATE)) AS fed_stories
+    FROM macro_cand
+    WHERE fed_policy AND NOT is_brief AND publication = 'Reuters'
+    GROUP BY 1
+    ORDER BY fed_stories DESC
+    LIMIT 10
+""")
+```
+
+**Result:** Fed news is spread over many sections: CNBC Wires (Reuters syndication) and the CNBC Federal Reserve desk, and Reuters Business, Bonds and Market News. About a quarter of Reuters Fed titles carry a market wrap tag (FOREX, PRECIOUS, GLOBAL MARKETS, US STOCKS).
+
+### QC6d: is the Fed keyword family stable over time?
+
+```{python}
+# QC6d: is the Fed keyword family stable over time? Fed stories should spike on FOMC decision
+# days in every year, and Fed's share of each outlet's stories should not jump with scrape changes.
+# CNBC 'Wires' (Reuters syndication) is left out so Reuters stories are not counted twice.
+FOMC_DAYS = [
+    "2016-01-27", "2016-03-16", "2016-04-27", "2016-06-15", "2016-07-27", "2016-09-21", "2016-11-02", "2016-12-14",
+    "2017-02-01", "2017-03-15", "2017-05-03", "2017-06-14", "2017-07-26", "2017-09-20", "2017-11-01", "2017-12-13",
+    "2018-01-31", "2018-03-21", "2018-05-02", "2018-06-13", "2018-08-01", "2018-09-26", "2018-11-08", "2018-12-19",
+    "2019-01-30", "2019-03-20", "2019-05-01", "2019-06-19", "2019-07-31", "2019-09-18", "2019-10-30", "2019-12-11",
+    "2020-01-29", "2020-03-03", "2020-03-15",
+]
+con.register("fomc_df", pd.DataFrame({"d": pd.to_datetime(FOMC_DAYS)}))
+con.sql("CREATE OR REPLACE TEMP TABLE fomc AS SELECT DISTINCT CAST(d AS DATE) AS d FROM fomc_df")
+
+fed_stability = q("""
+    WITH s AS (
+        SELECT DISTINCT publication, k, ts::DATE AS d, fed_policy
+        FROM macro_cand
+        WHERE NOT is_brief
+          AND publication IN ('Reuters', 'CNBC', 'The New York Times')
+          AND NOT (publication = 'CNBC' AND coalesce(section, '') = 'Wires')
+    ),
+    daily AS (                    -- weekdays only, flagged if an FOMC decision was announced
+        SELECT s.d, count(*) AS stories, count(*) FILTER (WHERE fed_policy) AS fed_stories,
+               any_value(f.d IS NOT NULL) AS is_fomc
+        FROM s LEFT JOIN fomc f ON f.d = s.d
+        WHERE dayofweek(s.d) BETWEEN 1 AND 5
+        GROUP BY 1
+    )
+    SELECT year(d)                                                      AS year,
+           round(avg(fed_stories) FILTER (WHERE is_fomc), 1)            AS fed_per_fomc_day,
+           round(avg(fed_stories) FILTER (WHERE NOT is_fomc), 1)        AS fed_per_other_day,
+           round(avg(fed_stories * 1.0 / stories), 4)                   AS fed_share_of_stories
+    FROM daily
+    GROUP BY 1
+    ORDER BY 1
+""")
+fed_stability["fomc_spike_ratio"] = (fed_stability["fed_per_fomc_day"]
+                                     / fed_stability["fed_per_other_day"]).round(1)
+fed_stability
+```
+
+**Result:** Fed stories spike 3.6x to 4.4x on FOMC decision days in every year, and the Fed share of all stories stays between 1.6% and 2.3%. The keyword family is stable over time.
+
+### QC6e: event shocks
+
+Big events (wars, attacks, outbreaks, crises) are found from the data instead of a hand made list: a word that suddenly takes a much larger share of headlines than over its previous 60 days marks an event. Each burst is then categorized by the headlines it appears in, sized by its excess headlines, moved to the next trading day, and linked to gold coverage.
+
+```{python}
+# QC6e-1: daily headline word bursts. For each word, compare today's share of headline words
+# with its own mean and spread over the PREVIOUS 60 days (no look ahead).
+# Outlets: Reuters, CNBC (own stories only), NYT, Economist. Business Insider is left out
+# because it only has real volume from mid 2019, which would create fake bursts.
+STOP = ("says", "said", "with", "from", "that", "this", "after", "over", "will", "into", "have",
+        "more", "than", "what", "about", "their", "your", "update", "could", "would", "amid",
+        # outlet names and calendar words: they burst with special features, not events
+        "cnbc", "reuters", "times", "economist", "news", "week", "today", "year", "monday",
+        "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE word_day AS
+    WITH t AS (
+        SELECT DISTINCT publication, {NORM} AS k, ts::DATE AS d, title
+        FROM atn
+        WHERE publication IN ('Reuters', 'CNBC', 'The New York Times', 'Economist')
+          AND NOT (publication = 'CNBC' AND coalesce(section, '') = 'Wires')
+          AND NOT regexp_matches(regexp_replace(title, '{PREFIX_RE}', ''), '^BRIEF-')
+    ),
+    w AS (
+        SELECT d, publication,
+               unnest(string_split(regexp_replace(lower(title), '[^a-z ]', ' ', 'g'), ' ')) AS word
+        FROM t
+    )
+    SELECT d, word, count(*) AS n, count(DISTINCT publication) AS n_outlets
+    FROM w
+    WHERE length(word) >= 4 AND word NOT IN {STOP}
+    GROUP BY 1, 2
+""")
+
+con.sql("""
+    CREATE OR REPLACE TEMP TABLE bursts AS
+    WITH tot AS (SELECT d, sum(n) AS total FROM word_day GROUP BY 1),
+    cal AS (                                  -- every (word, day) so quiet days count as zero
+        SELECT w.word, t.d, t.total
+        FROM (SELECT DISTINCT word FROM word_day GROUP BY word HAVING sum(n) >= 30) w
+        CROSS JOIN tot t
+    ),
+    s AS (
+        SELECT c.word, c.d, coalesce(wd.n, 0) AS n, coalesce(wd.n_outlets, 0) AS n_outlets,
+               coalesce(wd.n, 0) * 1.0 / c.total AS share
+        FROM cal c LEFT JOIN word_day wd ON wd.word = c.word AND wd.d = c.d
+    ),
+    b AS (
+        SELECT *,
+               avg(share)    OVER w AS base,
+               stddev(share) OVER w AS sd
+        FROM s
+        WINDOW w AS (PARTITION BY word ORDER BY d ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING)
+    )
+    SELECT word, d, n, n_outlets,
+           share / nullif(base, 0)           AS ratio,
+           (share - base) / nullif(sd, 0)    AS z
+    FROM b
+    WHERE n >= 15 AND n_outlets >= 2                -- big enough and seen in 2+ outlets
+      AND share / nullif(base, 0) >= 5              -- at least 5x its normal share
+      AND (share - base) / nullif(sd, 0) >= 8       -- far outside its normal range
+""")
+
+q("""
+    SELECT d AS date, word, n, n_outlets, round(ratio, 1) AS ratio, round(z, 1) AS z
+    FROM bursts
+    QUALIFY row_number() OVER (PARTITION BY word ORDER BY z DESC) = 1   -- strongest day per word
+    ORDER BY z DESC
+    LIMIT 30
+""")
+```
+
+**Result:** The strongest bursts by z score are deaths, attacks and one off names (Scalia, Las Vegas, Baghdadi). The z score favors rare names, which is why QC6e-2 sizes events by excess headlines instead.
+
+```{python}
+# QC6e-2: categorize each burst by the headlines it appears in that day (the word alone, e.g.
+# "soleimani", says nothing), and size it by EXCESS headlines over its normal level, which
+# favors big widely covered events over sudden rare names.
+EVENT_CATS = {   # order matters on ties: the first category with the most matches wins
+    "trade":     r"tariffs?|trade war|trade deal|trade talks|trade dispute|trade truce",
+    "war_geo":   r"\bwar\b|military|troops|missiles?|air ?strikes?|strikes? on|invasion|nuclear|soldiers|army|"
+                 r"\bcoup\b|conflict|commander|navy|drone|killed in",
+    "terror":    r"terror|shooting|gunman|bomb|explosion|blast|hostage|massacre|attacker",
+    "disease":   r"virus|outbreak|epidemic|pandemic|infect|disease|\bflu\b|ebola|zika|quarantine|coronavirus",
+    "disaster":  r"hurricane|storm|earthquake|quake|flood|wildfire|tsunami|typhoon|cyclone",
+    "financial": r"\bcrash|crisis|default|bankrupt|selloff|sell-off|plunge|bailout|collapse|meltdown|panic",
+    "politics":  r"election|\bvote|impeach|senate|resign|referendum|\bpoll|supreme court|nominee",
+    "death":     r"\bdies\b|\bdead at\b|obituary|death of|\bdied\b|tribute|remembered",
+}
+cat_cols = ",\n".join(
+    f"count(*) FILTER (WHERE regexp_matches(lower(t.title), '{p}')) AS {c}" for c, p in EVENT_CATS.items()
+)
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE burst_cat AS
+    WITH t AS (
+        SELECT DISTINCT {NORM} AS k, ts::DATE AS d, title
+        FROM atn
+        WHERE publication IN ('Reuters', 'CNBC', 'The New York Times', 'Economist')
+    ),
+    ctx AS (                       -- category word counts in the headlines that contain the burst word
+        SELECT b.word, b.d, {cat_cols}
+        FROM bursts b
+        JOIN t ON t.d = b.d
+              AND regexp_matches(regexp_replace(lower(t.title), '[^a-z ]', ' ', 'g'), '\b' || b.word || '\b')
+        GROUP BY 1, 2
+    )
+    SELECT b.*, b.n - b.n / b.ratio AS excess,
+           CASE WHEN greatest({", ".join(EVENT_CATS)}) = 0 THEN 'other'
+                ELSE ['{"', '".join(EVENT_CATS)}'][list_position(
+                       [{", ".join(EVENT_CATS)}], greatest({", ".join(EVENT_CATS)}))] END AS category
+    FROM bursts b JOIN ctx USING (word, d)
+""")
+
+q("""
+    SELECT d AS date, word, category, n, round(excess, 0) AS excess, round(ratio, 0) AS ratio
+    FROM burst_cat
+    QUALIFY row_number() OVER (PARTITION BY word ORDER BY excess DESC) = 1
+    ORDER BY excess DESC
+    LIMIT 30
+""")
+```
+
+**Result:** Ranked by excess headlines the top events are the expected ones: Brexit, the 2016 election, the Brussels attacks, the Iran deal exit, the Syria strikes, the coronavirus travel ban and Hurricane Harvey. Some categories are wrong (the 2016 Olympics burst is labeled terror, likely from shooting events, and "inauguration" is labeled war_geo), a known limit of keyword categories.
+
+```{python}
+# QC6e-3: daily event shock features. Bursts in category 'other' (lists, unexplained words)
+# are dropped. Each burst moves to the NEXT trading day after its date (headline dates have
+# no time of day), and per day and category the shock is the largest excess among its words
+# (several words of one event, e.g. "brexit" and "vote", should not add up).
+con.sql("""
+    CREATE OR REPLACE TEMP TABLE event_daily AS
+    WITH e AS (
+        SELECT b.*, c.d AS trade_date
+        FROM (SELECT *, d + 1 AS eff_date FROM burst_cat WHERE category <> 'other') b
+        ASOF JOIN trading_cal c ON b.eff_date <= c.d
+    )
+    SELECT trade_date, category,
+           max(excess)                                   AS shock,
+           arg_max(word, excess)                         AS top_word,
+           count(*)                                      AS n_burst_words
+    FROM e
+    GROUP BY 1, 2
+""")
+
+shock_summary = q("""
+    SELECT category,
+           count(*)                         AS shock_days,
+           round(median(shock), 0)          AS median_shock,
+           arg_max(top_word, shock)         AS biggest_word,
+           arg_max(trade_date, shock)       AS biggest_day
+    FROM event_daily
+    GROUP BY 1
+    ORDER BY shock_days DESC
+""")
+shock_summary
+```
+
+**Result:** 375 shock days across 8 categories, led by politics (97) and war_geo (80). Each event lands on the next trading day, for example Brexit (Friday 2016-06-24) on Monday 2016-06-27.
+
+```{python}
+# QC6e-4: link events to gold: on each shock day, how many core gold stories (QC5k, gold_core_a)
+# mention the burst word? A gold report saying "safe haven demand after Soleimani strike" ties
+# the event to gold directly.
+gold_link = q(r"""
+    WITH g AS (
+        SELECT DISTINCT t.trade_date, regexp_replace(lower(f.title), '[^a-z ]', ' ', 'g') AS title_l
+        FROM gold_final f JOIN atn_td t USING (article_id)
+        WHERE f.gold_core_a
+    )
+    SELECT e.trade_date, e.category, e.top_word, round(e.shock, 0) AS shock,
+           count(g.title_l) FILTER (WHERE regexp_matches(g.title_l, '\b' || e.top_word || '\b')) AS gold_titles_mentioning
+    FROM event_daily e
+    LEFT JOIN g ON g.trade_date BETWEEN e.trade_date - 1 AND e.trade_date
+    GROUP BY 1, 2, 3, 4
+""")
+print("Share of shock days where core gold headlines mention the event, by category:")
+print(gold_link.assign(linked=lambda d: d["gold_titles_mentioning"] > 0)
+               .groupby("category")["linked"].mean().round(2).sort_values(ascending=False).to_string(), "\n")
+
+gold_link[gold_link["gold_titles_mentioning"] > 0].sort_values("shock", ascending=False).head(12)
+```
+
+**Result:** Half of the trade shock days and a third of the disease days appear in core gold headlines; terror, death and disaster almost never do. Brexit and the 2016 election are the largest events with gold coverage.
+
+### QC6f: Fed and macro data families (US only)
+
+Two families. **Fed**: Fed policy, Fed officials, US rates and Treasury yields. **Macro data**: US economic releases (inflation, jobs, growth, activity). Stories about other countries' central banks or data are set aside, because gold reacts to them mainly through the dollar, which market data already measures.
+
+```{python}
+# QC6f-1: candidate buckets for the two macro families, US only.
+#   FED family:        CNBC 'Federal Reserve' section (by source), explicit Fed terms in the title,
+#                      or US rates and Treasuries terms in the title
+#   MACRO DATA family: US economic releases (inflation, jobs, growth, activity) in the title
+# Titles about OTHER countries' central banks or data are set aside as 'foreign' unless the
+# title also names the Fed or the U.S.
+FED_RE = r"federal reserve|\bfed\b|fomc|powell|yellen|fed chair"
+US_RATES_RE = r"treasur(y|ies)|u\.?s\.? (bond )?yields?|10-year|yield curve|rate hikes?|rate cuts?"
+MACRO_DATA_RE = (r"inflation|consumer prices|\bcpi\b|\bpce\b|payrolls|jobless|unemployment|jobs report|"
+                 r"job growth|\bgdp\b|retail sales|\bism\b|factory activity|manufacturing|\bpmi\b|"
+                 r"consumer confidence|consumer spending|housing starts|durable goods|recession")
+US_RE = r"\bu\.?s\.?\b|\bus\b|america|wall st|federal reserve|\bfed\b"
+FOREIGN_RE = (r"\becb\b|bank of japan|\bboj\b|bank of england|\bboe\b|pboc|people.s bank|\brbi\b|"
+              r"central bank|euro ?zone|china|chinese|japan|german|britain|british|\buk\b|india|brazil|"
+              r"canada|australia|turkey|turkish|russia|mexico|korea|france|italy|spain|swiss|sweden|"
+              r"norway|nigeria|south africa|indonesia|philippines|thai|argentin|egypt|poland|asia|europe")
+
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE macro_buckets AS
+    WITH a AS (
+        SELECT article_id, publication, section, title, ts, {NORM} AS k,
+               lower(title) AS tl,
+               regexp_matches(regexp_replace(title, '{PREFIX_RE}', ''), '^BRIEF-')   AS is_brief,
+               publication = 'CNBC' AND coalesce(section, '') = 'Wires'              AS is_cnbc_wire
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+    ),
+    f AS (
+        SELECT *,
+               publication = 'CNBC' AND section = 'Federal Reserve'      AS cnbc_fed_desk,
+               regexp_matches(tl, '{FED_RE}')                            AS t_fed,
+               regexp_matches(tl, '{US_RATES_RE}')                       AS t_rates,
+               regexp_matches(tl, '{MACRO_DATA_RE}')                     AS t_data,
+               regexp_matches(tl, '{US_RE}')                             AS t_us,
+               regexp_matches(tl, '{FOREIGN_RE}')                        AS t_foreign
+        FROM a
+        WHERE NOT is_brief AND NOT is_cnbc_wire
+    )
+    SELECT *,
+           CASE
+               WHEN cnbc_fed_desk                                   THEN 'fed 1 cnbc_fed_desk'
+               WHEN t_fed                                           THEN 'fed 2 fed_title'
+               WHEN t_rates AND (t_us OR NOT t_foreign)             THEN 'fed 3 us_rates_title'
+               WHEN t_rates                                         THEN 'x foreign_rates'
+           END AS fed_bucket,
+           CASE
+               WHEN t_data AND t_us                                 THEN 'data 1 us_named'
+               WHEN t_data AND NOT t_foreign                        THEN 'data 2 no_country'
+               WHEN t_data                                          THEN 'x foreign_data'
+           END AS data_bucket
+    FROM f
+    WHERE cnbc_fed_desk OR t_fed OR t_rates OR t_data
+""")
+
+bucket_counts = pd.concat([
+    q(f"""SELECT 'fed' AS family, fed_bucket AS bucket, publication, count(DISTINCT (k, ts::DATE)) AS stories
+          FROM macro_buckets WHERE fed_bucket IS NOT NULL GROUP BY ALL"""),
+    q(f"""SELECT 'data' AS family, data_bucket AS bucket, publication, count(DISTINCT (k, ts::DATE)) AS stories
+          FROM macro_buckets WHERE data_bucket IS NOT NULL GROUP BY ALL"""),
+]).pivot_table(index=["family", "bucket"], columns="publication", values="stories", fill_value=0)
+bucket_counts["total"] = bucket_counts.sum(axis=1)
+bucket_counts
+```
+
+**Result:** Before the fixes the Fed family has 19,311 candidate stories and the data family 8,035 US or unlabeled ones; 7,184 foreign rates and data stories are set aside.
+
+```{python}
+# QC6f-2: spot check the uncertain buckets: US rates titles, macro data titles with no country,
+# and what the foreign filter sets aside (8 random titles each)
+for label, cond in [("fed 3 us_rates_title", "fed_bucket = 'fed 3 us_rates_title'"),
+                    ("data 2 no_country", "data_bucket = 'data 2 no_country'"),
+                    ("x foreign_data", "data_bucket = 'x foreign_data'")]:
+    print(f"--- {label}")
+    sample = q(f"""
+        SELECT publication, ts::DATE AS date, title
+        FROM (SELECT * FROM macro_buckets WHERE {cond}) USING SAMPLE 8 ROWS (reservoir, 5)
+    """)
+    print(sample.to_string(index=False), "\n")
+```
+
+**Result:** The spot check shows the problems the labels later confirm: Treasury Department business (note sales, the Treasury chief) and foreign data (Dutch and Kenyan GDP) inside the US buckets.
+
+```{python}
+# QC6f-3: labeling sample for the macro families: 20 stories from each uncertain bucket,
+# one row per unique story, with the opening of the body. The CNBC Fed desk is checked with
+# a smaller sample of 10. Labels (one per row):
+#   fed       about Fed policy, Fed officials, or US rates / Treasury yields
+#   us_data   about a US economic release or the US economy
+#   mention   market wrap or other story that mentions the Fed or US data in passing
+#   foreign   about another country's central bank, rates or data
+#   noise     none of the above (e.g. Treasury Department politics, figurative use)
+MACRO_PLAN = [
+    ("fed_bucket",  "fed 1 cnbc_fed_desk",  10),
+    ("fed_bucket",  "fed 2 fed_title",      20),
+    ("fed_bucket",  "fed 3 us_rates_title", 20),
+    ("data_bucket", "data 1 us_named",      20),
+    ("data_bucket", "data 2 no_country",    20),
+]
+mparts = []
+for col, bucket, n in MACRO_PLAN:
+    mparts.append(q(f"""
+        WITH u AS (
+            SELECT m.*, a.article
+            FROM macro_buckets m JOIN atn a USING (article_id)
+            WHERE m.{col} = '{bucket}'
+            QUALIFY row_number() OVER (PARTITION BY m.publication, m.k, m.ts::DATE ORDER BY m.article_id) = 1
+        )
+        SELECT article_id, '{bucket}' AS bucket, publication, ts::DATE AS date, title,
+               left(regexp_replace(coalesce(article, ''), '\\s+', ' ', 'g'), 300) AS body_start
+        FROM u
+        USING SAMPLE {n} ROWS (reservoir, 4571)
+    """))
+
+macro_sample = pd.concat(mparts, ignore_index=True)
+macro_sample["label"] = ""
+macro_sample["note"] = ""
+
+macro_out = PROCESSED / "qc6_macro_label_sample.csv"
+if macro_out.exists():
+    print(f"{macro_out.name} already exists, not overwriting (delete it to redraw)")
+else:
+    macro_sample.to_csv(macro_out, index=False)
+    print(f"Wrote {len(macro_sample)} rows to {macro_out}")
+macro_sample.groupby(["bucket", "publication"]).size()
+```
+
+**Result:** The 90 row design sample (10 CNBC desk stories plus 20 from each of the four uncertain buckets) already exists and is not redrawn.
+
+### QC6g: fixing the macro rules and final tiers
+
+The 90 labels showed four systematic errors: Fed regulation stories (fines, stress tests), Treasury Department business (auction schedules), "10-year" matching non rates titles, and foreign stories with no country in the title. Market wraps that mention the Fed are kept, but as a lower tier.
+
+```{python}
+# QC6g-1: three fixes found in the labels, plus a US body rule, applied to every macro candidate.
+#   regulation:  the Fed as bank regulator (fines, stress tests, supervision) is not monetary policy
+#   treasury:    Treasury Department business (auction schedules, bill sales, the Secretary) is not
+#                rates news unless the title also talks about yields, bonds or rates
+#   rates word:  'fed 3' needs a real rates word; "10-year" alone also matches "10-year plan"
+#   US body:     for buckets without a country in the title, the full text must point to the US:
+#                at least 2 US words and at least as many US words as foreign country words
+#   wraps:       titles with a market wrap tag (FOREX-, US STOCKS-, GLOBAL MARKETS- ...) are kept
+#                as 'mention' (tier 2), not core
+REG_RE = (r"\bfines?\b|\bfined\b|stress tests?|supervis|regulat|oversight|capital rules?|volcker|"
+          r"enforcement|living wills?|bank control|bank-controlling")
+TREASURY_DEPT_RE = (r"auctions? set|to sell \$|treasury secretary|mnuchin|treasury nominee|"
+                    r"treasury department|treasury to sell|treasury.s schedule|treasury chief")
+RATES_WORD_RE = r"treasuries|yields?|\bbonds?\b|yield curve|rate hikes?|rate cuts?|interest rates?"
+WRAP_TAGS_RE = (r"^(forex|us stocks|us stocks snapshot|global markets|global-markets|emerging markets|"
+                r"canada fx debt|canada stocks|precious|money markets|wrapup \d+|mideast stocks)-")
+US_BODY_RE = (r"\bu\.s\.|united states|federal reserve|\bfed\b|labor department|commerce department|"
+              r"bureau of labor|treasury yields?|wall street|americans|nonfarm")
+FOREIGN_BODY_RE = FOREIGN_RE  # the same country and central bank list as the title filter
+
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE macro_rules AS
+    WITH m AS (
+        SELECT mb.*,
+               lower(regexp_replace(mb.title, '{PREFIX_RE}', ''))                       AS tl_core,
+               lower(mb.title || ' ' || left(coalesce(a.article, ''), 1500))            AS text_l
+        FROM macro_buckets mb JOIN atn a USING (article_id)
+    ),
+    v AS (
+        SELECT *,
+               regexp_matches(tl, '{REG_RE}')                                    AS is_reg,
+               regexp_matches(tl, '{TREASURY_DEPT_RE}')
+                 AND NOT regexp_matches(tl, 'yields?|\\bbonds?\\b|rates?')         AS is_treasury_dept,
+               regexp_matches(tl, '{RATES_WORD_RE}')                             AS has_rates_word,
+               regexp_matches(tl_core, '{WRAP_TAGS_RE}')                         AS is_wrap,
+               len(regexp_extract_all(text_l, '{US_BODY_RE}'))                   AS n_us,
+               len(regexp_extract_all(text_l, '{FOREIGN_BODY_RE}'))              AS n_foreign
+        FROM m
+    )
+    SELECT *,
+           n_us >= 2 AND n_us >= n_foreign                                         AS us_body,
+           CASE
+               WHEN fed_bucket = 'fed 1 cnbc_fed_desk'                             THEN TRUE
+               WHEN fed_bucket = 'fed 2 fed_title'      AND NOT is_reg             THEN TRUE
+               WHEN fed_bucket = 'fed 3 us_rates_title' AND NOT is_treasury_dept
+                    AND has_rates_word AND (t_us OR n_us >= 2 AND n_us >= n_foreign) THEN TRUE
+               ELSE FALSE
+           END                                                                     AS fed_pass,
+           CASE
+               WHEN data_bucket = 'data 1 us_named'                                THEN TRUE
+               WHEN data_bucket = 'data 2 no_country' AND n_us >= 2 AND n_us >= n_foreign THEN TRUE
+               ELSE FALSE
+           END                                                                     AS data_pass
+    FROM v
+""")
+
+# Score against the 90 hand labels: core = fed / us_data, relevant = core + mention
+mlab = pd.read_csv(PROCESSED / "qc6_macro_label_sample.csv")
+MTIER = {"fed": 1, "us_data": 1, "mention": 2, "foreign": 3, "noise": 3}
+mlab["tier"] = mlab["label"].map(MTIER)
+assert mlab["tier"].notna().all(), "unknown label in the macro CSV"
+con.register("mlab_ids", mlab[["article_id"]])
+r = q("""SELECT article_id, fed_pass, data_pass, is_wrap FROM macro_rules
+         WHERE article_id IN (SELECT article_id FROM mlab_ids)""")
+mev = mlab.merge(r, on="article_id", how="left")
+mev["kept"] = mev["fed_pass"].fillna(False) | mev["data_pass"].fillna(False)
+mev["kept_core"] = mev["kept"] & ~mev["is_wrap"].fillna(False)
+
+def prec(d, pred, target):
+    tp, fp, fn = (pred & target).sum(), (pred & ~target).sum(), (~pred & target).sum()
+    return pd.Series({"kept": int(pred.sum()), "precision": round(tp / max(tp + fp, 1), 2),
+                      "recall": round(tp / max(tp + fn, 1), 2)})
+
+macro_scores = pd.DataFrame({
+    "relevant (core + mention), before fixes": prec(mev, pd.Series(True, index=mev.index), mev["tier"] <= 2),
+    "relevant (core + mention), after fixes":  prec(mev, mev["kept"], mev["tier"] <= 2),
+    "core (fed, us_data), after fixes, wraps out": prec(mev, mev["kept_core"], mev["tier"] == 1),
+}).T
+print(macro_scores.to_string(), "\n")
+
+# Per bucket view: how many labeled rows each bucket keeps, and what the kept rows are
+print(mev.groupby(["bucket", "kept"])["label"].value_counts().unstack(fill_value=0).to_string())
+```
+
+**Result:** The fixes raise relevant precision on the design labels from 0.72 to 0.92 with recall 0.94. Core precision is 0.78 at this step; the errors left are mostly foreign stories in data 1 and Fed mentions inside wraps in fed 2.
+
+```{python}
+# QC6g-2: totals after the fixes (unique stories per outlet), and a FRESH validation sample of
+# 30 stories from the rule output that were not in the 90 labeled ones:
+#   12 Fed core, 12 macro data core, 6 market wrap mentions. Same labels as QC6f-3.
+macro_totals = q("""
+    SELECT publication,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE fed_pass AND NOT is_wrap)                 AS fed_core,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE data_pass AND NOT fed_pass AND NOT is_wrap) AS data_core_only,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE (fed_pass OR data_pass) AND is_wrap)      AS wrap_mentions
+    FROM macro_rules
+    GROUP BY 1
+    ORDER BY fed_core DESC
+""")
+print(macro_totals.to_string(index=False), "\n")
+
+mval_parts = []
+for name, cond, n in [("fed_core", "fed_pass AND NOT is_wrap", 12),
+                      ("data_core", "data_pass AND NOT fed_pass AND NOT is_wrap", 12),
+                      ("wrap_mention", "(fed_pass OR data_pass) AND is_wrap", 6)]:
+    mval_parts.append(q(f"""
+        WITH u AS (
+            SELECT r.*, a.article
+            FROM macro_rules r JOIN atn a USING (article_id)
+            WHERE {cond} AND r.article_id NOT IN (SELECT article_id FROM mlab_ids)
+            QUALIFY row_number() OVER (PARTITION BY r.publication, r.k, r.ts::DATE ORDER BY r.article_id) = 1
+        )
+        SELECT article_id, '{name}' AS rule_group, publication, ts::DATE AS date, title,
+               left(regexp_replace(coalesce(article, ''), '\\s+', ' ', 'g'), 300) AS body_start
+        FROM u
+        USING SAMPLE {n} ROWS (reservoir, 2026)
+    """))
+mval = pd.concat(mval_parts, ignore_index=True)
+mval["label"] = ""
+mval["note"] = ""
+
+mval_out = PROCESSED / "qc6_macro_validation_sample.csv"
+if mval_out.exists():
+    print(f"{mval_out.name} already exists, not overwriting (delete it to redraw)")
+else:
+    mval.to_csv(mval_out, index=False)
+    print(f"Wrote {len(mval)} rows to {mval_out}")
+mval.groupby(["rule_group", "publication"]).size()
+```
+
+**Result:** After the fixes there are 13,943 Fed core stories, 3,130 data only stories and 3,323 Reuters wrap mentions, nearly all from Reuters and CNBC. The 30 row validation sample already exists and is not redrawn.
+
+```{python}
+# QC6g-3: the fresh sample found two more systematic errors in the Fed rules:
+#   "Fed Circuit" is a US appeals court (patent cases), not the Fed  -> excluded
+#   foreign central bank stories that mention the Fed ("China raises rates after Fed",
+#   "BOJ may rattle bond markets as Fed seen on hold")              -> demoted to mention
+# Final macro tiers:
+#   fed_core   Fed rules pass, no wrap tag, no foreign country or central bank in the title
+#   data_core  data rules pass, no wrap tag, no foreign word in the title
+#   mention    rules pass but the title is a market wrap or names a foreign country (tier 2)
+FED_CIRCUIT_RE = r"fed(eral)? circuit"
+con.sql(f"""
+    CREATE OR REPLACE TEMP TABLE macro_final AS
+    SELECT *,
+           regexp_matches(tl, '{FED_CIRCUIT_RE}')                                     AS is_fed_circuit,
+           fed_pass  AND NOT is_wrap AND NOT t_foreign
+                     AND NOT regexp_matches(tl, '{FED_CIRCUIT_RE}')                     AS fed_core,
+           data_pass AND NOT is_wrap AND NOT t_foreign                                 AS data_core,
+           (fed_pass OR data_pass) AND (is_wrap OR t_foreign)
+                     AND NOT regexp_matches(tl, '{FED_CIRCUIT_RE}')                     AS macro_mention
+    FROM macro_rules
+""")
+
+def score_macro(label_file: str) -> pd.DataFrame:
+    lab = pd.read_csv(PROCESSED / label_file)
+    lab["tier"] = lab["label"].map(MTIER)
+    con.register("tmp_ids", lab[["article_id"]])
+    f = q("""SELECT article_id, fed_core, data_core, macro_mention FROM macro_final
+             WHERE article_id IN (SELECT article_id FROM tmp_ids)""")
+    d = lab.merge(f, on="article_id", how="left").fillna(
+        {"fed_core": False, "data_core": False, "macro_mention": False})
+    core = d["fed_core"] | d["data_core"]
+    relevant = core | d["macro_mention"]
+    return pd.DataFrame({
+        "core vs labels fed/us_data":        prec(d, core, d["tier"] == 1),
+        "relevant vs labels core+mention":   prec(d, relevant, d["tier"] <= 2),
+    }).T
+
+print("Design sample (90 labels, used to build the fixes):")
+print(score_macro("qc6_macro_label_sample.csv").to_string(), "\n")
+print("Validation sample (30 labels; 'Fed Circuit' and foreign rules were added after reading it):")
+print(score_macro("qc6_macro_validation_sample.csv").to_string(), "\n")
+
+q("""
+    SELECT publication,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE fed_core)                    AS fed_core,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE data_core AND NOT fed_core)  AS data_core_only,
+           count(DISTINCT (k, ts::DATE)) FILTER (WHERE macro_mention)               AS mention
+    FROM macro_final
+    GROUP BY 1
+    ORDER BY fed_core DESC
+""")
+```
+
+**Result:** Final tiers: 12,018 Fed core, 2,935 data core only and 5,304 mention stories. Core precision is 0.85 on the design sample and 0.89 (recall 1.0) on the validation sample, but the validation number is optimistic because the Fed Circuit and foreign title rules were written after reading it. The honest fresh estimate, measured before those two fixes, was 50% for Fed core and 92% for data core, so Fed core is best used as a noisy attention count.
+
+### QC6h: why gold moved (driver tags)
+
+```{python}
+# QC6h: driver tags on core gold stories. The gold report usually says WHY gold moved
+# ("safe haven demand after Soleimani strike", "firmer dollar after Fed minutes"). Each core
+# story is tagged with the drivers its title and first 600 characters mention; the yearly share
+# of stories per driver shows what the gold market talked about.
+GOLD_DRIVERS = {
+    "drv_fed":        r"\bfed\b|federal reserve|rate hikes?|rate cuts?|interest rates?|powell|yellen|fomc",
+    "drv_dollar":     r"\bdollar\b|greenback",
+    "drv_geo":        r"\bwar\b|military|missiles?|geopolitic|tensions?|north korea|\biran\b|syria|strikes? on|attack",
+    "drv_trade":      r"tariffs?|trade war|trade deal|trade talks|trade dispute|trade truce",
+    "drv_inflation":  r"inflation|consumer prices",
+    "drv_disease":    r"virus|outbreak|epidemic|pandemic",
+    "drv_safe_haven": r"safe[- ]haven",
+    "drv_equities":   r"\bstocks?\b|equities|wall st|s&p",
+    "drv_data":       r"payrolls|jobs report|jobs data|\bgdp\b|retail sales|\bdata\b",
+    "drv_physical":   r"physical|jewel|imports?|central banks? (buy|purchas)|\betfs?\b|holdings|"
+                      r"(india|indian|china|chinese|asian?) (demand|buying|buyers)",
+}
+# "trade war" is not a war: the geo pattern reads the text with that phrase masked out
+GEO_TXT = "replace(txt, 'trade war', 'trade dispute')"
+drv_cols = ",\n".join(
+    f"regexp_matches({GEO_TXT if c == 'drv_geo' else 'txt'}, '{p}') AS {c}" for c, p in GOLD_DRIVERS.items()
+)
+con.sql(f"""
+    CREATE OR REPLACE TEMP TABLE gold_drivers AS
+    SELECT f.article_id, {drv_cols}
+    FROM (
+        SELECT g.article_id, lower(g.title || ' ' || left(coalesce(a.article, ''), 600)) AS txt
+        FROM gold_final g JOIN atn a USING (article_id)
+        WHERE g.gold_core_a
+    ) f
+""")
+
+driver_share = q(f"""
+    SELECT year(t.trade_date) AS year, count(*) AS core_stories,
+           {", ".join(f"round(avg({c}::INT), 2) AS {c.replace('drv_', '')}" for c in GOLD_DRIVERS)}
+    FROM gold_drivers d JOIN atn_td t USING (article_id)
+    GROUP BY 1
+    ORDER BY 1
+""")
+driver_share
+```
+
+**Result:** The dollar and the Fed are the most cited drivers in every year (the dollar peaks at 62% of core stories in 2018). Trade appears from 2018 and reaches 30% in 2019, disease jumps to 55% in 2020 and safe haven mentions rise to 29%. The tags follow the known story of these years, a good sign they measure what they claim.
+
+## QC7: clean table and saved outputs
+
+One pass applies every rule from QC2 to QC6 to the five focus outlets, then saves three files to `01_data/processed/`.
+
+```{python}
+# QC7a: apply every rule in one pass to the five focus outlets and keep one row per story.
+#   1 drop rows hit by a DROP rule (paywall stubs, 404 pages, rating agency statements)
+#   2 dedup within each outlet on (normalized title, date, first 300 chars of body)
+#   3 flags: is_brief (version prefix stripped), syndicated_from (CNBC carrying Reuters),
+#            is_live_page (NYT title repeated 3+ times a day), body_usable (clean body >= 300 chars)
+#   4 clean_len = length of the body after the STRIP rules (the clean text itself is only built
+#     for the saved subset in QC7c, so this table stays small)
+#   5 attach trade_date (QC4), gold tiers (QC5), macro tiers (QC6), gold driver tags (QC6h)
+#   6 Reuters rows with no usable body here take the body recovered by
+#     01_data/fill_reuters_bodies.qmd (joined on URL); body_source says which text a row uses
+FILLED = PROCESSED / "reuters_filled_bodies.parquet"
+if FILLED.exists():
+    con.sql(f"""CREATE OR REPLACE TEMP TABLE filled AS
+                SELECT url, body_clean, clean_len AS filled_len FROM read_parquet('{FILLED.as_posix()}')""")
+else:
+    con.sql("CREATE OR REPLACE TEMP TABLE filled (url VARCHAR, body_clean VARCHAR, filled_len BIGINT)")
+    print(f"{FILLED.name} not found: run 01_data/fill_reuters_bodies.qmd to recover missing bodies")
+drop_sql = " OR ".join(f"coalesce(regexp_matches(article, '{p}', 's'), false)" for p in DROP.values())
+# The body is read once in `base` and reduced to small columns (a hash of its first 300 chars,
+# the clean length, the dateline flag), so the dedup sort never carries full article text.
+con.sql(rf"""
+    CREATE OR REPLACE TEMP TABLE atn_clean AS
+    WITH base AS (
+        SELECT article_id, publication, section, title, url, author, ts, has_time,
+               {NORM}                                                                  AS k,
+               ts::DATE                                                                AS d,
+               ({drop_sql})                                                            AS is_drop,
+               md5({BODY300})                                                          AS body_key,
+               length({strip_sql()})                                                   AS clean_len,
+               publication = 'CNBC'
+                 AND coalesce(regexp_matches(article, '{STRIP["reuters_dateline"]}', 's'), false) AS cnbc_reuters
+        FROM atn
+        WHERE publication IN ({FOCUS_SQL})
+    ),
+    kept AS (
+        SELECT *
+        FROM base
+        WHERE NOT is_drop
+        QUALIFY row_number() OVER (PARTITION BY publication, k, d, body_key ORDER BY article_id) = 1
+    ),
+    live AS (
+        SELECT k, d FROM base
+        WHERE publication = 'The New York Times'
+        GROUP BY 1, 2 HAVING count(*) >= 3
+    )
+    SELECT kp.article_id, kp.publication, kp.section, kp.title, kp.url, kp.author,
+           kp.ts, kp.has_time, t.trade_date,
+           CASE WHEN fb.url IS NOT NULL AND coalesce(kp.clean_len, 0) < 300
+                THEN fb.filled_len ELSE kp.clean_len END                                  AS clean_len,
+           CASE WHEN fb.url IS NOT NULL AND coalesce(kp.clean_len, 0) < 300
+                THEN 'filled' ELSE 'dataset' END                                          AS body_source,
+           regexp_matches(regexp_replace(kp.title, '{PREFIX_RE}', ''), '^BRIEF-')         AS is_brief,
+           CASE WHEN kp.cnbc_reuters THEN 'Reuters' END                                   AS syndicated_from,
+           kp.publication = 'The New York Times' AND l.k IS NOT NULL                      AS is_live_page,
+           coalesce(gf.gold_core_a, false)                                                AS gold_core,
+           coalesce(gf.gold_broad, false)                                                 AS gold_broad,
+           gf.kept_by                                                                     AS gold_kept_by,
+           coalesce(mf.fed_core, false)                                                   AS fed_core,
+           coalesce(mf.data_core, false)                                                  AS data_core,
+           coalesce(mf.macro_mention, false)                                              AS macro_mention,
+           {", ".join(f"coalesce(gd.{c}, false) AS {c}" for c in GOLD_DRIVERS)}
+    FROM kept kp
+    JOIN atn_td t USING (article_id)
+    LEFT JOIN live l ON l.k = kp.k AND l.d = kp.d
+    LEFT JOIN gold_final gf USING (article_id)
+    LEFT JOIN macro_final mf USING (article_id)
+    LEFT JOIN gold_drivers gd USING (article_id)
+    LEFT JOIN filled fb ON fb.url = kp.url
+""")
+con.sql("""
+    CREATE OR REPLACE TEMP TABLE atn_clean AS
+    SELECT *, coalesce(clean_len, 0) >= 300 AND NOT is_brief AS body_usable
+    FROM atn_clean
+""")
+
+# Row waterfall from the raw files to the clean table
+n_focus = q(f"SELECT count(*) AS n FROM atn WHERE publication IN ({FOCUS_SQL})")["n"][0]
+n_drop = q(f"SELECT count(*) AS n FROM atn WHERE publication IN ({FOCUS_SQL}) AND ({drop_sql})")["n"][0]
+clean_counts = q("""
+    SELECT count(*)                                             AS clean_rows,
+           count(*) FILTER (WHERE is_brief)                     AS brief,
+           count(*) FILTER (WHERE is_live_page)                 AS live_page,
+           count(*) FILTER (WHERE syndicated_from IS NOT NULL)  AS cnbc_syndicated,
+           count(*) FILTER (WHERE body_usable)                  AS body_usable,
+           count(*) FILTER (WHERE body_source = 'filled')       AS body_filled,
+           count(*) FILTER (WHERE trade_date IS NULL)           AS no_trade_date
+    FROM atn_clean
+""").iloc[0]
+waterfall_final = pd.DataFrame([
+    ("raw rows",                         qc_log[0]["rows"]),
+    ("non empty rows",                   qc_log[1]["rows"]),
+    ("five focus outlets",               n_focus),
+    ("after DROP rules",                 n_focus - n_drop),
+    ("after dedup (clean table)",        clean_counts["clean_rows"]),
+], columns=["step", "rows"])
+waterfall_final["dropped"] = -waterfall_final["rows"].diff().fillna(0).astype(int)
+print(waterfall_final.to_string(index=False), "\n")
+print("Flags inside the clean table (rows are kept, features decide how to use them):")
+print(clean_counts.drop("clean_rows").to_string())
+```
+
+**Result:** The 1,414,629 focus rows lose 9,114 to DROP rules and 106,783 to dedup, leaving 1,298,732 stories, all with a trade_date. Inside the clean table 205,196 rows are BRIEF items, 55,690 CNBC rows are Reuters copies, 515 are NYT live pages and 1,044,753 have a usable body, 1,207 of them thanks to bodies recovered by `01_data/fill_reuters_bodies.qmd`.
+
+```{python}
+# QC7b: per outlet and trade_date: total clean stories and topic counts. Topic counts divided by
+# the outlet's own total give attention SHARES, which are robust to the scrape density changes
+# found in QC1 and QC2 (raw counts are not).
+con.sql("""
+    CREATE OR REPLACE TEMP TABLE outlet_daily AS
+    SELECT trade_date, publication,
+           count(*) FILTER (WHERE NOT is_brief AND NOT is_live_page AND syndicated_from IS NULL) AS stories,
+           count(*) FILTER (WHERE gold_core)                                                     AS gold_core,
+           count(*) FILTER (WHERE gold_broad)                                                    AS gold_broad,
+           count(*) FILTER (WHERE fed_core AND syndicated_from IS NULL)                          AS fed_core,
+           count(*) FILTER (WHERE data_core AND syndicated_from IS NULL)                         AS data_core,
+           count(*) FILTER (WHERE macro_mention AND syndicated_from IS NULL)                     AS macro_mention
+    FROM atn_clean
+    GROUP BY 1, 2
+""")
+q("""
+    SELECT publication, count(*) AS days, round(avg(stories), 1) AS stories_per_day,
+           round(avg(gold_core), 2) AS gold_core_per_day, round(avg(fed_core), 2) AS fed_core_per_day,
+           round(sum(gold_core) / sum(stories), 4) AS gold_core_share,
+           round(sum(fed_core) / sum(stories), 4) AS fed_core_share
+    FROM outlet_daily
+    GROUP BY 1
+    ORDER BY stories_per_day DESC
+""")
+```
+
+**Result:** Reuters averages 501 clean stories per trading day and CNBC 169. Gold core is 0.56% of Reuters stories and 1.0% of CNBC's, Fed core 1.2% and 2.9%. The other three outlets barely cover gold, so per outlet shares matter mostly for the Fed family.
+
+```{python}
+# QC7c: save the outputs to 01_data/processed/ (gitignored). Only articles with a gold or macro
+# flag keep their full text; the full clean table would be several GB and is rebuilt from here.
+#   atn_articles.parquet       gold and macro articles with clean text, flags and trade_date
+#   atn_outlet_daily.parquet   per outlet per trade_date totals and topic counts
+#   atn_events_daily.parquet   event shocks per trade_date and category (QC6e), with top word
+OUT_ARTICLES = PROCESSED / "atn_articles.parquet"
+OUT_DAILY = PROCESSED / "atn_outlet_daily.parquet"
+OUT_EVENTS = PROCESSED / "atn_events_daily.parquet"
+
+con.sql(f"""
+    COPY (
+        SELECT c.*,
+               CASE WHEN c.body_source = 'filled' THEN fb.body_clean
+                    ELSE {strip_sql('a.article')} END AS article_clean
+        FROM atn_clean c
+        JOIN atn a USING (article_id)
+        LEFT JOIN filled fb ON fb.url = c.url
+        WHERE (c.gold_broad OR c.fed_core OR c.data_core OR c.macro_mention)
+          AND NOT c.is_live_page
+        ORDER BY c.trade_date, c.publication, c.article_id
+    ) TO '{OUT_ARTICLES.as_posix()}' (FORMAT parquet, COMPRESSION zstd)
+""")
+con.sql(f"COPY (SELECT * FROM outlet_daily ORDER BY trade_date, publication) "
+        f"TO '{OUT_DAILY.as_posix()}' (FORMAT parquet)")
+con.sql(f"COPY (SELECT * FROM event_daily ORDER BY trade_date, category) "
+        f"TO '{OUT_EVENTS.as_posix()}' (FORMAT parquet)")
+
+for p in (OUT_ARTICLES, OUT_DAILY, OUT_EVENTS):
+    print(f"{p.name:28s} {p.stat().st_size / 1e6:8.1f} MB")
+```
+
+**Result:** Only gold or macro articles keep their full text, so the article file is 22.6 MB; the daily count and event files are tiny.
+
+```{python}
+# QC7d: read the saved files back and check them: row counts, keys, missing values, date range,
+# and that the gold and macro totals match the tables they came from.
+art = q(f"SELECT * FROM read_parquet('{OUT_ARTICLES.as_posix()}')")
+daily = q(f"SELECT * FROM read_parquet('{OUT_DAILY.as_posix()}')")
+events = q(f"SELECT * FROM read_parquet('{OUT_EVENTS.as_posix()}')")
+
+checks = {
+    "articles: rows":                          len(art),
+    "articles: duplicate article_id":          int(art["article_id"].duplicated().sum()),
+    "articles: missing trade_date":            int(art["trade_date"].isna().sum()),
+    "articles: first / last trade_date":       f"{art['trade_date'].min()} / {art['trade_date'].max()}",
+    "articles: gold core":                     int(art["gold_core"].sum()),
+    "articles: gold broad":                    int(art["gold_broad"].sum()),
+    "articles: fed core":                      int(art["fed_core"].sum()),
+    "articles: macro data core":               int(art["data_core"].sum()),
+    "articles: macro mention":                 int(art["macro_mention"].sum()),
+    "articles: gold core with usable body":    f"{art.loc[art['gold_core'], 'body_usable'].mean():.1%}",
+    "articles: body from fill notebook":       int((art["body_source"] == "filled").sum()),
+    "articles: usable body but empty text":    int((art["body_usable"] & (art["article_clean"].fillna("").str.len() < 300)).sum()),
+    "articles: trade_date before publication": int((pd.to_datetime(art["trade_date"])
+                                                     < pd.to_datetime(art["ts"]).dt.normalize()).sum()),
+    "daily: rows":                             len(daily),
+    "daily: duplicate (trade_date, outlet)":   int(daily.duplicated(["trade_date", "publication"]).sum()),
+    "events: rows":                            len(events),
+    "events: categories":                      ", ".join(sorted(events["category"].unique())),
+}
+pd.Series(checks, name="value").to_frame()
+```
+
+**Result:** Every check passes: 28,541 unique articles, no missing trade_date, none assigned to a day before publication, one row per outlet and trade_date, and no row marked usable without text. 96.3% of core gold stories now have a usable body (71.5% before the recovered bodies); 1,207 articles use a recovered body. Core gold is 4,861 rows rather than QC5's 4,810 stories because dedup also compares the body, so wire versions with different text stay as separate rows.
+
+```{python}
+# QC7e: which core gold stories have a usable body, by source and year, with the dataset's own
+# bodies only and after adding the recovered ones? Text features (tone of the full story) only
+# work where the body exists, so this decides headline vs body features.
+q("""
+    SELECT gold_kept_by AS source, year(trade_date) AS year,
+           round(avg((body_usable AND body_source = 'dataset')::INT), 2) AS dataset_only,
+           round(avg(body_usable::INT), 2)                                AS with_filled
+    FROM atn_clean
+    WHERE gold_core
+    GROUP BY 1, 2
+""").set_index(["source", "year"]).unstack("year").sort_index()
+```
+
+**Result:** With the dataset's own bodies the Reuters gold report is usable only 30%, 1%, 34%, 83% and 62% of the time from 2016 to 2020: most report bodies are missing in the source data (other Reuters wraps such as GLOBAL MARKETS are complete). With the bodies recovered from the Wayback Machine and Reuters (`01_data/fill_reuters_bodies.qmd`) every source except flash alerts is usable in every year, so gold tone can come from full text as well as headlines. Flash alerts never have a body and stay headline only.

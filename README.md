@@ -50,6 +50,7 @@ module whose name starts with a digit.
 
 ```text
 .
+├── 00_docs/              # plans and design notes
 ├── configs/              # data settings and one yaml per experiment
 ├── 01_data/              # download and check data; raw/ and processed/ are gitignored
 ├── 02_eda/

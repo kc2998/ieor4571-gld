@@ -40,3 +40,6 @@ results/*
 
 # Secrets (API keys for FRED, etc.)
 .env
+
+/.quarto/
+.tmp/
