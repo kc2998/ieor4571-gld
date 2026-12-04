@@ -1,0 +1,18 @@
+{
+  "notebook": "02_gld_arima_strategy.ipynb",
+  "executed_code_cells": 9,
+  "embedded_figures": 4,
+  "checks": [
+    "cash and holding accounting",
+    "switching and terminal costs",
+    "initial capital drawdown",
+    "forecast prefix invariance",
+    "strict origin-entry-target chronology",
+    "common benchmark intervals",
+    "buy-and-hold price-ratio reconciliation",
+    "unchanged source hash"
+  ],
+  "figures_visually_inspected": true,
+  "full_notebook_viewer_inspected": false,
+  "data_provenance_verified": false
+}

@@ -1,0 +1,13 @@
+{
+  "model": "ARIMA(1,0,1)",
+  "threshold": 0.0,
+  "refit_every": 21,
+  "one_way_cost": 0.0005,
+  "cash_annual": 0.0,
+  "selection_rule": "validation h2 RMSE, then validation net Sharpe",
+  "validation_start": "2022-01-03",
+  "validation_end": "2023-12-29",
+  "test_start": "2024-01-02",
+  "test_end": "2026-11-11",
+  "sha256": "fdf5f85d8b9f03a0644b2888b9fc8eff48ec0f0f0f30fb10950b12eb1ca21bc1"
+}

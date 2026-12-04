@@ -1,0 +1,4 @@
+split,First date,Last date,Price rows,Return rows
+Exploration / training,2015-01-02,2021-12-31,1763,1762
+Validation,2022-01-03,2023-12-29,501,501
+Test,2024-01-02,2026-11-11,719,719

@@ -1,0 +1,19 @@
+{
+  "input": "GLD_daily_2015_2026.csv",
+  "sha256": "fdf5f85d8b9f03a0644b2888b9fc8eff48ec0f0f0f30fb10950b12eb1ca21bc1",
+  "exploration_end": "2021-12-31",
+  "validation_end": "2023-12-31",
+  "training_rows": 1763,
+  "training_returns": 1762,
+  "missing_proxy_sessions": 0,
+  "unexpected_proxy_dates": 0,
+  "source_verified": false,
+  "adjustment_verified": false,
+  "versions": {
+    "numpy": "2.4.2",
+    "pandas": "2.3.3",
+    "matplotlib": "3.10.8",
+    "scipy": "1.17.1",
+    "exchange-calendars": "4.13.3"
+  }
+}

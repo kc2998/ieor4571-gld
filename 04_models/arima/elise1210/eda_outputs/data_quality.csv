@@ -1,0 +1,13 @@
+,Count or flag
+Rows,2983
+Raw missing cells,0
+Invalid dates,0
+Duplicate dates,0
+Missing or nonnumeric numeric cells,0
+Infinite numeric cells,0
+Nonpositive price cells,0
+Negative volume rows,0
+Zero-volume rows,0
+OHLC inconsistency rows,0
+Weekend observations,0
+Dates originally ascending (1=yes),1

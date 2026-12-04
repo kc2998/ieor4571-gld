@@ -1,0 +1,5 @@
+Series,Test,Terms,Statistic,p-value,Lags,Decision at 5%
+Log price,ADF,ct,-2.537948357496246,0.3093,1,Do not reject unit root
+Log price,KPSS,ct,0.8721069663597238,<=0.01,26,Reject stationarity
+Log return,ADF,c,-40.680489435388594,<0.001,0,Reject unit root
+Log return,KPSS,c,0.08185432627334743,>=0.10,10,Do not reject stationarity
