@@ -1,0 +1,111 @@
+---
+title: "Gold news sentiment"
+subtitle: "Choose a headline scorer on hand labeled gold headlines, then score our 2016 to 2026 gold news"
+date: 2026-11-21
+execute:
+  warning: false
+---
+
+## Purpose
+
+Domain 1 of the plan (`00_docs/01_plan_market_state.md`) needs a daily gold news tone (`gold_sent`) and the share of headlines about future prices (`gold_forward_share`). This notebook picks the scorer and applies it:
+
+1. Load the hand labeled gold headlines of Sinha and Khandait (10,570 headlines, 2000 to 2021, labeled for price sentiment and whether the headline is about the future).
+2. Look at what we will score: the core gold headlines of 2016 to 2026 (`gold.features.news.load_articles`).
+3. Compare scorers on the labeled test split and on a small hand labeled sample of OUR headlines (the Reuters gold report style differs from the labeled sources).
+4. Score every gold headline (and full text where available) with the chosen scorer, and save article level scores for the feature notebook.
+
+## Roadmap
+
+| Step | Question | Output |
+|---|---|---|
+| S1 | What do the labels look like? | Class balance, examples |
+| S2 | What will we score? | Gold headlines per year, style vs the labeled set |
+| S3 | Which scorer works best on gold headlines? | Macro F1 per scorer on the labeled test split |
+| S4 | Does it hold on our own headlines? | Accuracy on ~100 hand labeled 2016 to 2026 headlines |
+| S5 | Score all gold news | `01_data/processed/gold_news_scores.parquet` |
+
+## Decision log
+
+| Step | Decision | Why |
+|---|---|---|
+| | | |
+
+## Setup
+
+```{python}
+# Setup: paths and the stacked 2016 to 2026 article table
+import re
+
+import pandas as pd
+
+from gold.features.news import load_articles
+from gold.paths import PROCESSED, RAW_NEWS
+
+LABEL_REPO = "SaguaroCapital/sentiment-analysis-in-commodity-market-gold"
+LABEL_DIR = RAW_NEWS / "gold_headline_labels"
+arts = load_articles()
+print(f"{len(arts):,} stories, {arts['trade_date'].min():%Y-%m-%d} to {arts['trade_date'].max():%Y-%m-%d}")
+```
+
+## S1: the labeled gold headlines
+
+```{python}
+# S1a: download the labeled headlines once (Hugging Face mirror of the Kaggle dataset, license
+# CC BY-NC-ND: research use, no redistribution), then read the train and test splits.
+if not any(LABEL_DIR.rglob("*.parquet")):
+    from huggingface_hub import snapshot_download
+    snapshot_download(LABEL_REPO, repo_type="dataset", local_dir=LABEL_DIR)
+
+def read_split(name: str) -> pd.DataFrame:
+    files = sorted(LABEL_DIR.rglob(f"{name}-*.parquet"))
+    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True).assign(split=name)
+
+labels = pd.concat([read_split("train"), read_split("test")], ignore_index=True)
+print(f"{len(labels):,} labeled headlines; columns: {list(labels.columns)}")
+labels.groupby("split").size().rename("headlines").to_frame()
+```
+
+**Result:** 
+
+```{python}
+# S1b: the two labels we need. Price Sentiment: positive / negative / neutral / none (none = the
+# headline says nothing about the gold price). Future Information: 1 if the headline is about
+# where prices are going, 0 if it describes a past move.
+print(pd.crosstab(labels["Price Sentiment"], labels["split"], margins=True).to_string(), "\n")
+print(pd.crosstab(labels["Future Information"], labels["split"], margins=True).to_string(), "\n")
+for lab, g in labels.groupby("Price Sentiment"):
+    print(f"--- {lab}")
+    print(g["News"].sample(4, random_state=1).to_string(index=False))
+```
+
+**Result:** 
+
+## S2: what we will score
+
+```{python}
+# S2a: core gold stories per year and source, and how many have a usable body. Headlines exist for
+# every story; bodies for most (see 03_news_2020_2026.qmd for the 2023 to 2024 gap).
+gold = arts[arts["gold_core"]].copy()
+gold["year"] = gold["trade_date"].dt.year
+gold.groupby("year").agg(stories=("url", "size"),
+                         reuters=("publication", lambda s: (s == "Reuters").mean().round(2)),
+                         with_body=("body_usable", "mean")).round(2).T
+```
+
+**Result:** 
+
+```{python}
+# S2b: headline style. Wire tags ("PRECIOUS-", "UPDATE 2-") are removed before scoring; slug
+# headlines (2020 to 2023 without a fetched page) are lower case. Compare lengths with the labeled set.
+TAG_RE = r"^((?:UPDATE \d+|REFILE|CORRECTED|RPT)-)*(?:[A-Z][A-Z .&]+-)?"
+gold["headline"] = gold["title"].fillna("").str.replace(TAG_RE, "", regex=True).str.strip()
+lens = pd.DataFrame({
+    "labeled set": labels["News"].str.split().str.len().describe(),
+    "our gold headlines": gold["headline"].str.split().str.len().describe(),
+}).loc[["count", "25%", "50%", "75%"]].round(0)
+print(lens.to_string(), "\n")
+gold.groupby("period")["headline"].apply(lambda s: s.sample(5, random_state=2).tolist()).explode().to_frame()
+```
+
+**Result:** 

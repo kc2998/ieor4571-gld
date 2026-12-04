@@ -1,0 +1,377 @@
+---
+title: "Fill missing Reuters bodies"
+subtitle: "Recover the text of Reuters articles whose body is missing in All the News 2.0"
+date: 2026-11-19
+execute:
+  warning: false
+---
+
+## Purpose
+
+QC7e in `02_eda/news/02_all_the_news_qc.qmd` found that the Reuters daily gold report (`global-precious`) has no body in most of 2016 to 2018 (usable 30%, 1%, 34%), although every row has its URL. This notebook tries to recover those bodies so gold tone can also be measured from full text, not only from headlines.
+
+Two sources are tried for each URL, in order:
+
+1. **Wayback Machine** (web.archive.org): an archived copy of the original Reuters page. Old Reuters URLs often redirect or are blocked today, but the archive kept the page as it was.
+2. **Reuters directly**: the same URL today. Old `/article/` links usually redirect to the new site, and Reuters blocks most scripted requests, so this is expected to work rarely. It stays in the pilot to measure that.
+
+Each fetched page is reduced to article text with `trafilatura` and accepted only if it passes checks: long enough, and the stored headline's words appear in the page.
+
+How to run:
+
+1. `uv sync --group news` (adds `requests` and `trafilatura`).
+2. Run **Setup** to **Pilot**. The pilot fetches 30 URLs: 20 with missing bodies and 10 **control** URLs whose body we already have, to check that the recovered text matches the real text.
+3. If the pilot looks good, run **Full run**. It saves after every URL and skips URLs already done, so it can be stopped (interrupt the kernel) and restarted at any time.
+4. Run **Results** to check coverage and save `01_data/processed/reuters_filled_bodies.parquet`.
+
+Etiquette: requests are spaced out (`DELAY` seconds), identify the project in the User-Agent, and back off when the server says to slow down. The recovered text is for this research only and stays in the gitignored data folder.
+
+## Setup
+
+```{python}
+# Setup: imports, paths, and the request settings used by every cell below
+import json
+import re
+import time
+from datetime import datetime, timezone
+
+import pandas as pd
+import requests
+import trafilatura
+
+from gold.data.all_the_news import connect
+from gold.paths import PROCESSED, RAW_NEWS
+
+con = connect()
+
+def q(sql: str) -> pd.DataFrame:
+    return con.sql(sql).df()
+
+CONTACT = "your_uni@columbia.edu"   # put your email here: archive.org asks bulk users to be reachable
+OUT_DIR = RAW_NEWS / "reuters_fill"
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+LOG_FILE = OUT_DIR / "fetch_log.jsonl"         # one JSON line per URL: the cache that makes reruns safe
+
+DELAY = 2.0          # seconds between requests; raise it if the pilot sees many 429 responses
+TIMEOUT = 30         # seconds per request
+MIN_CHARS = 300      # same threshold as body_usable in the QC notebook
+MIN_TITLE_MATCH = 0.6
+
+session = requests.Session()
+session.headers.update({
+    "User-Agent": f"ieor4571-gold-research/0.1 (Columbia course project; contact: {CONTACT})",
+    "Accept-Language": "en-US,en;q=0.9",
+})
+print(f"log file: {LOG_FILE} (exists: {LOG_FILE.exists()})")
+```
+
+## Targets
+
+```{python}
+# Targets: Reuters URLs to fill. SCOPE picks how wide to go:
+#   "gold_report"  the daily gold report rows with no body (the gap found in QC7e)
+#   "gold_macro"   every Reuters gold or macro article in atn_articles.parquet with no usable body
+# BRIEF items are never included: they are short on purpose.
+SCOPE = "gold_report"
+ARTICLES = PROCESSED / "atn_articles.parquet"
+
+if SCOPE == "gold_report":
+    targets = q("""
+        SELECT article_id, ts::DATE AS date, title, url
+        FROM atn
+        WHERE publication = 'Reuters' AND url LIKE '%global-precious%' AND article IS NULL
+    """)
+else:
+    targets = q(f"""
+        SELECT article_id, ts::DATE AS date, title, url
+        FROM read_parquet('{ARTICLES.as_posix()}')
+        WHERE publication = 'Reuters' AND NOT is_brief AND coalesce(clean_len, 0) < {MIN_CHARS}
+    """)
+
+# One fetch per URL even if several rows share it
+targets = (targets.dropna(subset=["url"]).sort_values("date")
+           .drop_duplicates("url").reset_index(drop=True))
+print(f"{len(targets):,} URLs to fill")
+targets.groupby(pd.to_datetime(targets["date"]).dt.year).size().rename("urls").to_frame().T
+```
+
+**Result:** 1,227 unique URLs, most in 2016 to 2018 (321, 408 and 262), the years with the worst body coverage.
+
+## Fetch and check functions
+
+```{python}
+# Fetch helpers. get() spaces requests and backs off on 429 / 503 (server asks us to slow down).
+_last_request = [0.0]
+
+def get(url: str, **kw) -> requests.Response | None:
+    for wait in (0, 30, 90, 300):                     # first try, then three backoffs
+        if wait:
+            print(f"    server busy, waiting {wait}s")
+            time.sleep(wait)
+        time.sleep(max(0.0, DELAY - (time.time() - _last_request[0])))
+        _last_request[0] = time.time()
+        try:
+            r = session.get(url, timeout=TIMEOUT, **kw)
+        except requests.RequestException as e:
+            print(f"    request error: {type(e).__name__}")
+            continue
+        if r.status_code not in (429, 503):
+            return r
+    return None
+
+# Old Reuters URLs exist under several hosts; the archive may only have one of them
+HOSTS = ["www.reuters.com", "uk.reuters.com", "in.reuters.com", "af.reuters.com", "ca.reuters.com"]
+
+def url_variants(url: str) -> list[str]:
+    path = re.sub(r"^https?://[^/]+", "", url).split("?")[0]
+    return [h + path for h in HOSTS]
+
+def wayback_snapshot(url: str) -> tuple[str, str] | str:
+    """Earliest archived copy with status 200, as (timestamp, original url), trying each host.
+    Returns "busy" if the archive did not answer (worth retrying later), "none" if no copy exists."""
+    busy = False
+    for v in url_variants(url):
+        r = get("https://web.archive.org/cdx/search/cdx",
+                params={"url": v, "output": "json", "fl": "timestamp,original",
+                        "filter": "statuscode:200", "limit": "1"})
+        if r is None or not r.ok:
+            busy = True
+            continue
+        rows = r.json() if r.text.strip() else []
+        if len(rows) > 1:                             # row 0 is the header
+            return rows[1][0], rows[1][1]
+    return "busy" if busy else "none"
+
+TITLE_TAG_RE = re.compile(r"^((UPDATE \d+|REFILE|CORRECTED|RPT)-)*[A-Z][A-Z .&]*-")
+
+def title_match(title: str, text: str) -> float:
+    """Share of the stored headline's content words (4+ letters) found in the page text."""
+    words = set(re.findall(r"[a-z]{4,}", TITLE_TAG_RE.sub("", title).lower()))
+    if not words:
+        return 0.0
+    page = set(re.findall(r"[a-z]{4,}", text.lower()))
+    return len(words & page) / len(words)
+
+def extract(html: str, title: str) -> dict:
+    """Article text from a page, with the checks that decide whether it is accepted."""
+    text = trafilatura.extract(html, include_comments=False, include_tables=False,
+                               favor_precision=True) or ""
+    meta = trafilatura.extract_metadata(html)
+    page_title = (meta.title if meta and meta.title else "") or ""
+    match = title_match(title, page_title + " " + text[:600])
+    ok = len(text) >= MIN_CHARS and match >= MIN_TITLE_MATCH
+    reason = "ok" if ok else ("short" if len(text) < MIN_CHARS else "title_mismatch")
+    return {"text": text, "n_chars": len(text), "page_title": page_title,
+            "title_match": round(match, 2), "has_dateline": "(Reuters)" in text[:600],
+            "ok": ok, "reason": reason}
+
+def try_wayback(url: str, title: str) -> dict:
+    snap = wayback_snapshot(url)
+    if snap == "busy":
+        return {"method": "wayback", "ok": False, "reason": "http_none"}   # retried on the next run
+    if snap == "none":
+        return {"method": "wayback", "ok": False, "reason": "no_snapshot"}
+    ts, original = snap
+    # "id_" asks for the page exactly as archived, without the Wayback toolbar
+    r = get(f"https://web.archive.org/web/{ts}id_/{original}")
+    if r is None or not r.ok:
+        return {"method": "wayback", "ok": False, "snapshot": ts,
+                "reason": f"http_{r.status_code if r is not None else 'none'}"}
+    return {"method": "wayback", "snapshot": ts, **extract(r.text, title)}
+
+def try_reuters(url: str, title: str) -> dict:
+    r = get(url, allow_redirects=True)
+    if r is None or not r.ok:
+        return {"method": "reuters", "ok": False,
+                "reason": f"http_{r.status_code if r is not None else 'none'}"}
+    return {"method": "reuters", "final_url": r.url, **extract(r.text, title)}
+
+def fetch_one(url: str, title: str, methods=("wayback", "reuters")) -> dict:
+    """Try each method in order and stop at the first accepted text. Keeps every attempt's reason."""
+    attempts = []
+    for m in methods:
+        res = {"wayback": try_wayback, "reuters": try_reuters}[m](url, title)
+        attempts.append(f"{m}:{res['reason']}")
+        if res["ok"]:
+            break
+    return {"url": url, "title": title, **res, "attempts": ";".join(attempts),
+            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+print("functions ready")
+```
+
+## Pilot
+
+```{python}
+# Pilot: 20 missing URLs (spread over the years) plus 10 CONTROL URLs that already have a body.
+# For controls, the recovered text is compared with the dataset's own body: high similarity
+# means the method returns the right article, not a related page or a later version.
+# Both methods are tried on every pilot URL (no early stop) to compare them.
+from difflib import SequenceMatcher
+
+pilot_missing = (targets.assign(year=pd.to_datetime(targets["date"]).dt.year)
+                 .groupby("year").sample(n=4, random_state=4571))      # 4 per year, 2016 to 2020
+pilot_control = q("""
+    SELECT article_id, date, title, url, article
+    FROM (SELECT article_id, ts::DATE AS date, title, url, article
+          FROM atn
+          WHERE publication = 'Reuters' AND url LIKE '%global-precious%' AND length(article) > 1000)
+    USING SAMPLE 10 ROWS (reservoir, 4571)      -- in a subquery: SAMPLE runs before WHERE otherwise
+""")
+
+def norm_text(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"^.{0,600}?\(Reuters\) - ", "", s or "", flags=re.S)).strip()[:1500]
+
+PILOT_FILE = OUT_DIR / "pilot_results.csv"
+REDO_PILOT = False                    # the pilot is saved; set True to fetch it again
+pilot_rows = []
+for kind, df in (() if PILOT_FILE.exists() and not REDO_PILOT
+                 else (("missing", pilot_missing), ("control", pilot_control))):
+    for _, row in df.iterrows():
+        for m in ("wayback", "reuters"):
+            res = fetch_one(row["url"], row["title"], methods=(m,))
+            sim = None
+            if kind == "control" and res.get("ok"):
+                sim = SequenceMatcher(None, norm_text(row["article"]), norm_text(res["text"])).ratio()
+            pilot_rows.append({"kind": kind, "year": pd.Timestamp(row["date"]).year, "method": m,
+                               "ok": res["ok"], "reason": res["reason"], "n_chars": res.get("n_chars"),
+                               "title_match": res.get("title_match"), "similarity": sim,
+                               "url": row["url"], "text_start": (res.get("text") or "")[:150]})
+            print(f"{kind:8s} {m:8s} {res['reason']:15s} {row['title'][:70]}")
+
+if pilot_rows:
+    pilot = pd.DataFrame(pilot_rows)
+    pilot.to_csv(PILOT_FILE, index=False)
+else:
+    pilot = pd.read_csv(PILOT_FILE)
+    print(f"loaded saved pilot from {PILOT_FILE.name}")
+pilot.groupby(["kind", "method"]).agg(
+    tried=("ok", "size"), success=("ok", "mean"),
+    median_chars=("n_chars", "median"), median_similarity=("similarity", "median")).round(2)
+```
+
+**Result:** First run (2026-11-19): both methods recovered 18 of 20 missing bodies (median about 2,850 chars). On the 10 controls the recovered text matches the dataset body almost exactly (median similarity 1.0, lowest 0.98), so both methods return the right article and the right version. Reuters worked far better than expected from a home connection.
+
+```{python}
+# Pilot detail: why failures failed, and the start of a few recovered texts to read
+print(pilot.groupby(["method", "reason"]).size().unstack(0, fill_value=0).to_string(), "\n")
+pilot.loc[pilot["ok"], ["kind", "method", "year", "similarity", "text_start"]].head(10)
+```
+
+**Result:** Failures were rare and different for each method: Reuters refused 2 pages (http 401), the archive had no copy of 2 and served a different story for 1. Running Wayback first and Reuters as the fallback covers each method's gaps.
+
+Decision rule for the full run: keep a method if its control similarity is high (median above 0.8 means the same article text) and its success rate on missing URLs is worth the time. Set `METHODS` in the next cell accordingly.
+
+## Full run
+
+```{python}
+# Full run: every target URL not yet in the log, saving one JSON line per URL as it goes.
+# Safe to interrupt and rerun: finished URLs are skipped. URLs that failed only because the
+# server was busy or unreachable (http_none) are retried on the next run.
+METHODS = ("wayback", "reuters")      # adjust after the pilot, e.g. ("wayback",) if Reuters never works
+MAX_URLS = None                       # set e.g. 50 for a short session
+
+def load_log() -> pd.DataFrame:
+    if not LOG_FILE.exists():
+        return pd.DataFrame(columns=["url", "ok", "reason", "attempts"])
+    return pd.read_json(LOG_FILE, lines=True, dtype={"snapshot": str})
+
+done = load_log()
+retry = ~done["ok"].astype(bool) & done["attempts"].astype(str).str.contains("http_none")
+finished = set(done.loc[~retry, "url"])
+todo = targets[~targets["url"].isin(finished)]
+if MAX_URLS:
+    todo = todo.head(MAX_URLS)
+print(f"{len(finished):,} done, {len(todo):,} to fetch "
+      f"(about {len(todo) * DELAY * 3 / 60:.0f} min at {DELAY}s per request)")
+
+n_ok, t0 = 0, time.time()
+with open(LOG_FILE, "a") as f:
+    for i, row in enumerate(todo.itertuples(), 1):
+        res = fetch_one(row.url, row.title, methods=METHODS)
+        f.write(json.dumps(res) + "\n")
+        f.flush()
+        n_ok += res["ok"]
+        if i % 25 == 0 or i == len(todo):
+            print(f"{i:5d}/{len(todo)}  ok {n_ok / i:.0%}  {(time.time() - t0) / 60:.1f} min")
+```
+
+**Result:** The full run took about 1.5 hours and filled 1,226 of 1,227 URLs: 1,173 from the archive and 53 from Reuters (31 with no archive copy, 20 where the archive copy failed the headline check, 2 where the archive was busy).
+
+## Results
+
+`quarto render` runs every cell, the full run included; with the log complete it only skips URLs, so a render after the first run is quick.
+
+```{python}
+# Results: coverage by year after filling, which method won, and why the rest failed.
+# The log keeps only the last attempt per URL (a rerun may have fixed an earlier failure).
+log = load_log().drop_duplicates("url", keep="last")
+res = targets.merge(log[["url", "ok", "method", "reason", "attempts", "n_chars", "title_match"]],
+                    on="url", how="left")
+res["year"] = pd.to_datetime(res["date"]).dt.year
+res["ok"] = res["ok"].astype("boolean").fillna(False).astype(bool)
+
+print(res.groupby("year").agg(urls=("url", "size"), filled=("ok", "mean"),
+                              median_chars=("n_chars", "median")).round(2).to_string(), "\n")
+print(res[res["ok"]].groupby("method").size().rename("filled_by").to_string(), "\n")
+# For URLs not filled, every method's reason (e.g. "wayback:no_snapshot;reuters:http_401")
+res.loc[~res["ok"], "attempts"].fillna("not fetched yet").value_counts().rename("not filled").to_frame()
+```
+
+**Result:** Every year is filled to 100% except 2018 (261 of 262). The one gap is "ADVISORY-No precious market report on March 30", a notice with no story, so nothing is missing.
+
+```{python}
+# Spot check: three recovered bodies next to their stored headline, to read by eye
+for _, r in log[log["ok"]].sample(min(3, int(log["ok"].sum())), random_state=1).iterrows():
+    print(f"--- {r['title']}\n    {r['method']} {r.get('snapshot', '')}  title match {r['title_match']}")
+    print("   ", r["text"][:500].replace("\n", " "), "\n")
+```
+
+**Result:** The recovered texts read as full Reuters gold reports. Raw texts still carry page chrome on some pages (a "Currencies" widget, "3 Min Read", a Reuters footer), handled in the next cell.
+
+```{python}
+# Clean: make recovered bodies comparable to the QC notebook's article_clean. Three kinds of page
+# chrome were found in the first full run (2026-11-19), plus the dateline difference:
+#   head:     "Currencies" widget + repeated headline (151 pages from 2016), "3 Min Read" (20)
+#   footer:   "Sign up here. Our Standards: The Thomson Reuters Trust Principles." (48 Reuters pages)
+#   dateline: newer pages have "LONDON, March 21 (Reuters) - " like the dataset; older archived
+#             pages print "SINGAPORE, Jan 4 Gold ..." or "Aug 3 - Gold ...". Everything up to the
+#             dateline (bullets, version note, byline) is cut, as the QC STRIP rule does.
+MONTH = r"(?:Jan|Feb|March|April|May|June|July|Aug|Sept|Oct|Nov|Dec)[a-z]*\.?"
+REUTERS_DATELINE_RE = re.compile(r"^.{0,900}?\(Reuters\) - ", re.S)
+PLAIN_DATELINE_RE = re.compile(r"^.{0,900}?(?:\n|^)\s*(?:[A-Z][A-Z.'/ ]+,? )?" + MONTH + r" \d{1,2},? (?:- )?", re.S)
+HEAD_JUNK_RE = re.compile(r"^(?:\s*(?:Currencies|Markets|\d+ Min Read|\|)\s*\n)+")
+FOOTER_RE = re.compile(r"\s*(?:Sign up here\.)?\s*Our Standards:.*$", re.S)
+
+def clean_filled(text: str) -> str:
+    """Recovered body without page chrome and without bullets, version note or byline before the lede."""
+    t = FOOTER_RE.sub("", HEAD_JUNK_RE.sub("", text))
+    m = REUTERS_DATELINE_RE.match(t) or PLAIN_DATELINE_RE.match(t)
+    if m:
+        t = t[m.end():]
+    return t.strip()
+
+ok_log = log[log["ok"]].copy()
+ok_log["body_clean"] = ok_log["text"].map(clean_filled)
+cut = ok_log["text"].str.len() - ok_log["body_clean"].str.len()
+print(f"chars cut: median {cut.median():.0f}, max {cut.max():.0f}")
+print(f"clean bodies starting with a capital letter (the lede): {ok_log['body_clean'].str.match(r'^[A-Z]').mean():.1%}")
+print(f"clean bodies under {MIN_CHARS} chars: {(ok_log['body_clean'].str.len() < MIN_CHARS).sum()}")
+print(f"footers left: {ok_log['body_clean'].str.contains('Our Standards').sum()}")
+```
+
+**Result:** Cleaning removes a median of about 225 chars (bullets, version note, byline; never more than 520). All 1,226 clean bodies start at the lede, none falls under 300 chars, and no footer is left.
+
+```{python}
+# Save: one row per article_id with the recovered body (raw and clean), ready to join onto
+# atn_articles. body_clean plays the role of article_clean for these rows.
+filled = (targets.merge(ok_log[["url", "method", "snapshot", "text", "body_clean"]], on="url")
+          .rename(columns={"text": "body_filled", "method": "fill_method", "snapshot": "fill_snapshot"}))
+filled["clean_len"] = filled["body_clean"].str.len()
+out = PROCESSED / "reuters_filled_bodies.parquet"
+filled.to_parquet(out, index=False)
+print(f"saved {len(filled):,} rows to {out.name}")
+filled[["article_id", "date", "fill_method", "clean_len"]].head()
+```
+
+**Result:** Saved 1,226 rows. Next step: in QC7 of the QC notebook, use `body_clean` where `article_clean` is empty and recompute `clean_len` and `body_usable`.

@@ -1,0 +1,230 @@
+---
+title: "Discover news URLs after April 2020"
+subtitle: "Can we list Reuters gold reports and CNBC gold and Fed stories for 2020 to today?"
+date: 2026-11-19
+execute:
+  warning: false
+---
+
+## Purpose
+
+All the News 2.0 ends in April 2020, but GLD runs to 2026. The QC (`02_eda/news/02_all_the_news_qc.qmd`) showed that the useful news is almost all from two outlets: the **Reuters daily gold report** plus other Reuters gold and Fed stories, and **CNBC** gold and Fed stories. `fill_reuters_bodies.qmd` showed that pages can be fetched reliably once their URLs are known. This notebook tests whether the **URLs** can be found, before any bulk scraping.
+
+Two discovery routes, tested on two pilot months:
+
+| Route | How | Pilot check |
+|---|---|---|
+| Reuters via the Wayback Machine | list every archived Reuters URL with "gold" in it for the month | June 2019: compare with the dataset's gold reports (recall) |
+| CNBC daily sitemaps | `cnbc.com/site-map/articles/YYYY/Month/D/` lists every article of a day | June 2019: compare with the dataset's CNBC stories (recall) |
+
+June 2019 is inside the dataset, so the lists can be checked against it. June 2024 shows what the sites look like now (Reuters redesigned its site in 2020, so its URLs changed).
+
+If both routes find most of what the dataset has in 2019 and give a steady daily count in 2024, the next notebook fetches 2020 to today with the method of `fill_reuters_bodies.qmd`.
+
+## Setup
+
+```{python}
+# Setup: imports, the polite session (shared helpers in src/gold/data/webfetch.py), pilot months
+import calendar
+import re
+from datetime import date
+
+import pandas as pd
+
+from gold.data.all_the_news import connect
+from gold.data.webfetch import (PoliteSession, cnbc_sitemap_day, norm_url,
+                                reuters_story_id, slug_date, wayback_list)
+from gold.paths import PROCESSED, RAW_NEWS
+
+con = connect()
+
+def q(sql: str) -> pd.DataFrame:
+    return con.sql(sql).df()
+
+CONTACT = "kc2998@columbia.edu"       # same as in fill_reuters_bodies.qmd
+session = PoliteSession(contact=CONTACT, delay=2.0)
+
+OUT_DIR = RAW_NEWS / "discovery"
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+OVERLAP_MONTH = (2019, 6)               # inside the dataset: lists are checked against it
+RECENT_MONTH = (2024, 6)                # after the dataset: what the sites look like now
+
+# Same keyword families as the QC notebook (QC1b gold, QC6f Fed), applied to titles and slugs
+GOLD_RE = r"\bgold\b|bullion|precious"
+FED_RE = r"federal reserve|\bfed\b|fomc|powell|yellen|fed chair"
+
+def month_bounds(ym: tuple[int, int]) -> tuple[date, date]:
+    y, m = ym
+    return date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+
+def words(url: str) -> str:
+    """URL slug as words, so the title regexes can run on it."""
+    return re.sub(r"[-_/]+", " ", url.lower())
+
+print("pilot months:", OVERLAP_MONTH, RECENT_MONTH)
+```
+
+## Reuters through the Wayback Machine
+
+```{python}
+# Reuters, overlap month: list archived gold report URLs and compare with the dataset by story id
+# (old Reuters URLs end in an id such as idUSL4N1DI06T that stays the same across hosts and slugs).
+# Two prefixes cover the wire (global-precious) and web (us-global-precious) versions. The window
+# runs 7 days past the month end because pages are often archived a few days after publication.
+start, end = month_bounds(OVERLAP_MONTH)
+win = (start.strftime("%Y%m%d"), (end + pd.Timedelta(days=7)).strftime("%Y%m%d"))
+
+rows = []
+for prefix in ("reuters.com/article/global-precious", "reuters.com/article/us-global-precious"):
+    found = wayback_list(session, prefix, *win)
+    print(f"{prefix:40s} {'no answer' if found is None else f'{len(found):,} archived URLs'}")
+    rows += found or []
+rt_old = pd.DataFrame(rows, columns=["url", "first_capture"]).drop_duplicates("url")
+rt_old["story_id"] = rt_old["url"].map(reuters_story_id)
+
+ds_reports = q(f"""
+    SELECT ts::DATE AS date, title, url FROM atn
+    WHERE publication = 'Reuters' AND url LIKE '%global-precious%'
+      AND ts::DATE BETWEEN '{start}' AND '{end}'
+""")
+ds_reports["story_id"] = ds_reports["url"].map(reuters_story_id)
+ds_ids, wb_ids = set(ds_reports["story_id"].dropna()), set(rt_old["story_id"].dropna())
+print(f"\ndataset gold reports in the month: {len(ds_ids)} story ids")
+print(f"archive finds {len(ds_ids & wb_ids)} of them (recall {len(ds_ids & wb_ids) / max(len(ds_ids), 1):.0%}), "
+      f"plus {len(wb_ids - ds_ids)} the dataset does not have")
+rt_old.to_csv(OUT_DIR / f"reuters_wayback_{start:%Y_%m}.csv", index=False)
+```
+
+**Result:** The archive lists 315 unique gold report URLs for June 2019 and finds 65 of the dataset's 82 report versions (79%), plus 107 versions the dataset does not have (each update of the day's report gets a new story id). What matters for a daily series: the archive has a report on all 20 trading days the dataset covers, mostly captured the same day (at most 5 days later).
+
+```{python}
+# Reuters, recent month: the redesigned site has URLs like /markets/commodities/gold-<words>-YYYY-MM-DD/.
+# The daily gold report's slug starts with "gold-", so the narrow prefix .../commodities/gold- is
+# listed (a broad prefix with a "gold" filter timed out on the archive's side). The window runs
+# 30 days past the month end because pages are archived later; the slug date then trims to the month.
+start, end = month_bounds(RECENT_MONTH)
+found = wayback_list(session, "reuters.com/markets/commodities/gold-", start.strftime("%Y%m%d"),
+                     (end + pd.Timedelta(days=30)).strftime("%Y%m%d"))
+print("archive:", "no answer" if found is None else f"{len(found):,} archived URLs under /markets/commodities/gold-")
+
+rt_new = pd.DataFrame(found or [], columns=["url", "first_capture"])
+rt_new["norm"] = rt_new["url"].map(norm_url)
+rt_new = rt_new.drop_duplicates("norm")
+rt_new["date"] = pd.to_datetime(rt_new["url"].map(slug_date))     # NaT when the slug has no date
+rt_new["section"] = rt_new["norm"].str.extract(r"reuters\.com/markets/([^/]+)/")[0]
+rt_new["slug_starts_gold"] = rt_new["norm"].str.contains(r"/gold-", regex=True)
+rt_new = rt_new[rt_new["date"].between(pd.Timestamp(start), pd.Timestamp(end))]
+rt_new.to_csv(OUT_DIR / f"reuters_wayback_{start:%Y_%m}.csv", index=False)
+
+print(f"{len(rt_new)} URLs dated inside the month; by section:")
+print(rt_new["section"].value_counts().head(8).to_string(), "\n")
+rt_new.sort_values("date")[["date", "section", "norm"]].head(15)
+```
+
+**Result:** The narrow listing works (29 archived URLs, 10 published in June 2024), and 8 of the 10 are daily gold reports ("gold-ticks-up-fed-rate-cut-bets-burnish-appeal"). But the archive saved only a fraction of the new site's pages.
+
+```{python}
+# Reuters, recent month: is there a gold story on every trading day? Days with none would be
+# gaps in a daily series (the dataset had a report on 88% of trading days, QC1c).
+trading_days = pd.bdate_range(start, end).date
+per_day = (rt_new.assign(day=rt_new["date"].dt.date)
+           .groupby("day").agg(urls=("url", "size"), gold_slugs=("slug_starts_gold", "sum")))
+per_day = per_day.reindex(trading_days, fill_value=0)
+print(f"weekdays with at least one 'gold-' slug: {(per_day['gold_slugs'] > 0).mean():.0%} "
+      f"(median {per_day['gold_slugs'].median():.0f} per day)")
+per_day.T
+```
+
+**Result:** A gold report is archived for only 50% of June 2024 weekdays, mostly late in the month, against 100% of June 2019 trading days on the old site. The archive alone is not enough for Reuters after 2020; the URLs need another list (Reuters' own sitemaps, or Kitco's reposts), while fetching itself works (Reuters pages load directly, see `fill_reuters_bodies.qmd`).
+
+## CNBC daily sitemaps
+
+```{python}
+# CNBC: read the daily sitemap for every day of both pilot months plus 7 days after each (about
+# 75 requests). CNBC lists a story under the day it was LAST UPDATED, so the publication date comes
+# from the URL, and the extra week catches stories updated after the month ended. Gold and Fed
+# headlines are flagged with the QC keyword families. Sub-sites (make-it, investingclub) are kept
+# but marked; the main news site has subsite == "".
+cnbc_rows, failed = [], []
+for ym in (OVERLAP_MONTH, RECENT_MONTH):
+    start, end = month_bounds(ym)
+    for day in pd.date_range(start, end + pd.Timedelta(days=7)).date:
+        items = cnbc_sitemap_day(session, day)
+        if items is None:
+            failed.append(day)
+        else:
+            cnbc_rows += items
+cnbc = pd.DataFrame(cnbc_rows, columns=["url", "title", "sitemap_day", "url_date", "subsite"])
+assert len(cnbc), "no CNBC articles read: run 01_data/probe_news_sources.py to see what the site returns"
+cnbc = cnbc.drop_duplicates("url")
+cnbc["month"] = pd.to_datetime(cnbc["url_date"]).dt.strftime("%Y-%m")
+pilot_months = [f"{y}-{m:02d}" for y, m in (OVERLAP_MONTH, RECENT_MONTH)]
+cnbc = cnbc[cnbc["month"].isin(pilot_months)]               # published inside a pilot month
+cnbc["norm"] = cnbc["url"].map(norm_url)
+cnbc["is_gold"] = cnbc["title"].str.lower().str.contains(GOLD_RE, regex=True)
+cnbc["is_fed"] = cnbc["title"].str.lower().str.contains(FED_RE, regex=True)
+cnbc.to_csv(OUT_DIR / "cnbc_sitemap_pilot.csv", index=False)
+
+print(f"days that failed: {len(failed)}")
+cnbc.assign(main_site=cnbc["subsite"].eq("")).groupby("month").agg(
+    articles=("url", "size"), main_site=("main_site", "sum"),
+    gold_titles=("is_gold", "sum"), fed_titles=("is_fed", "sum"))
+```
+
+**Result:** All 76 sitemap pages loaded. June 2019: 2,349 stories (2,137 on the main site), 14 gold and 125 Fed headlines. June 2024: 1,829 stories (1,532 main site) but only 7 gold and 55 Fed headlines.
+
+```{python}
+# CNBC, overlap month: does the sitemap list what the dataset has? Recall over all CNBC stories,
+# and over the ones the QC flagged as gold or Fed (atn_articles.parquet). CNBC's copies of Reuters
+# wire stories (section Wires) are left out: they live on cnbc.com but may not be in the sitemap,
+# and the QC does not count them as CNBC anyway.
+start, end = month_bounds(OVERLAP_MONTH)
+ds_cnbc = q(f"""
+    SELECT url, title, coalesce(section, '') = 'Wires' AS is_wire
+    FROM atn
+    WHERE publication = 'CNBC' AND ts::DATE BETWEEN '{start}' AND '{end}'
+""")
+ds_cnbc["norm"] = ds_cnbc["url"].map(norm_url)
+flagged = q(f"""
+    SELECT url, coalesce(section, '') = 'Wires' AS is_wire
+    FROM read_parquet('{(PROCESSED / "atn_articles.parquet").as_posix()}')
+    WHERE publication = 'CNBC' AND (gold_core OR fed_core) AND ts::DATE BETWEEN '{start}' AND '{end}'
+""")
+flagged["norm"] = flagged["url"].map(norm_url)
+site = set(cnbc.loc[cnbc["month"] == f"{start:%Y-%m}", "norm"])
+
+own = ds_cnbc[~ds_cnbc["is_wire"]]
+print(f"dataset CNBC stories (not Wires): {own['norm'].nunique():,}; in the sitemap: "
+      f"{own['norm'].isin(site).mean():.0%}")
+for wire, grp in flagged.groupby("is_wire"):
+    label = "Wires items (flashes, Reuters copies)" if wire else "own stories"
+    print(f"dataset CNBC gold or Fed core, {label}: {len(grp)}; in the sitemap: {grp['norm'].isin(site).mean():.0%}")
+print(f"dataset CNBC Wires rows: {ds_cnbc['is_wire'].sum():,}; in the sitemap: "
+      f"{ds_cnbc.loc[ds_cnbc['is_wire'], 'norm'].isin(site).mean():.0%}")
+print(f"sitemap articles the dataset does not have: {len(site - set(ds_cnbc['norm'])):,}")
+```
+
+**Result:** The sitemap has 76% of the dataset's own CNBC stories and 79% of its gold and Fed stories; wire items (gold flashes, Reuters copies) are never in it. The gap is most likely the pilot window: CNBC lists a story only under its LAST update day, so June stories updated after July 7 are missed here but would be found by a full crawl that reads every day. The sitemap also has 229 June stories the dataset lacks.
+
+```{python}
+# CNBC, recent month: the gold and Fed headlines the sitemap gives, to read by eye
+recent = cnbc[cnbc["month"] == f"{RECENT_MONTH[0]}-{RECENT_MONTH[1]:02d}"]
+print("gold:"); print(recent.loc[recent["is_gold"], ["sitemap_day", "title"]].head(12).to_string(index=False))
+print("\nFed:"); print(recent.loc[recent["is_fed"], ["sitemap_day", "title"]].head(12).to_string(index=False))
+```
+
+**Result:** In 2024 CNBC's gold headlines are occasional features (ETF tips, a bank forecast, a World Gold Council report), not a daily price story as its gold desk ran in 2016 to 2019. Fed headlines stay frequent and on topic. After 2020 CNBC is a Fed source; gold comes from Reuters.
+
+## Verdict
+
+Decision rule: a route is good enough for 2020 to today if, in June 2019, it finds most (about 80% or more) of what the dataset has, and in June 2024 it gives gold stories on most trading days. Write the numbers into the table and decide which routes the scraping notebook uses.
+
+| Route | June 2019 recall | June 2024 coverage | Use? |
+|---|---|---|---|
+| Reuters gold report via Wayback | report on 20 of 20 trading days | report on 50% of weekdays | Old site only; needs another URL list after 2020 |
+| CNBC sitemap (own stories) | 76% (79% of gold and Fed); gap is the pilot window | 55 Fed, 7 gold headlines | Yes, as a Fed source; little daily gold after 2019 |
+| Reuters archive sitemaps (`reuters.com/service/archive-sitemap/YYYY-MM-DD.xml`) | to be measured | ends 2023-10-31 | Yes for Apr 2020 to Oct 2023: one sitemap per day, none missing |
+| Kitco off-the-wire sitemap (Kitco reposts Reuters) | n/a (starts Jan 2023) | report on 80% to 95% of weekdays from 2024 Q4 | Yes from Nov 2023; weak in 2023 Q3 to 2024 Q3 (0% to 58%) |
+
+Sitemap findings come from `probe_sitemaps_2.py` (2026-11-19). Reuters' main sitemap index refuses scripted requests (401); its archive sitemap does not. Plan for 2020 to today: Reuters archive sitemaps to Oct 2023, Kitco reposts after, Wayback copies of Reuters pages for the weak months, CNBC sitemaps for Fed news. Overlap checks: June 2019 (Reuters archive vs the dataset) and 2023 Q1 (Kitco vs Reuters).
