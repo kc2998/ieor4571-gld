@@ -294,7 +294,7 @@ def main():
     zero = []
     for n in picks:
         r, turn = nr.net_returns(paths[n]["pos"].loc[test], target.loc[test], cost=0)
-        zero.append(dict(method=n, **{**nr.metrics(r, paths[n]["pos"].loc[test], turn), "charged_cost_pct": 0.0}))
+        zero.append(dict(method=n, **nr.metrics(r, paths[n]["pos"].loc[test], turn, cost=0)))
     nr.table("event_test_zero_cost.csv", zero)
 
     test_returns = pd.DataFrame({n: paths[n]["test"] for n in picks}).assign(buy_hold=bh_test)

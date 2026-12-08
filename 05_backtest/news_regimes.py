@@ -315,7 +315,7 @@ def net_returns(pos,target,cost=COST):
     return pos*target-cost*turnover,turnover
 
 
-def metrics(r,pos=None,turnover=None):
+def metrics(r,pos=None,turnover=None,cost=COST):
     wealth=np.r_[1,np.cumprod(1+r.to_numpy())]
     risk=r.std(ddof=1)
     return dict(sessions=len(r),daily_mean_pct=r.mean()*100,daily_risk_pct=risk*100,
@@ -326,7 +326,7 @@ def metrics(r,pos=None,turnover=None):
                 trades=int(turnover.gt(0).sum()) if turnover is not None else 0,
                 mean_exposure_pct=pos.mean()*100 if pos is not None else np.nan,
                 cash_sessions_pct=pos.eq(0).mean()*100 if pos is not None else np.nan,
-                charged_cost_pct=float(turnover.sum()*COST*100) if turnover is not None else 0)
+                charged_cost_pct=float(turnover.sum()*cost*100) if turnover is not None else 0)
 
 
 def eda(d,kept,p):
@@ -700,7 +700,7 @@ def run_experiment(p,f,allf,kept,supported,schedule,inv):
     zero=[]
     for n in presented:
         r,turn=net_returns(positions.loc[test_index,n],p.loc[test_index,"target"],cost=0)
-        zero.append(dict(method=n,**metrics(r,positions.loc[test_index,n],turn)))
+        zero.append(dict(method=n,**metrics(r,positions.loc[test_index,n],turn,cost=0)))
     table("test_zero_cost.csv",zero)
     regimediag=[]
     for family,state in states.items():
