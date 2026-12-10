@@ -2,7 +2,7 @@
 
 Team 3 final project, December 8, 2026. Prepared by Vanessa.
 
-**Scope.** We tested whether gold, Fed and macro headlines help time GLD, in two ways: switching between trading methods by news "regime", and simple buy or sell rules on sudden moves in a headline topic, with no model. Data: the three article files Kevin shared (54,652 articles from 11 publishers, 2006 to November 2026; only headlines are used) and GLD daily prices. Rules and models were set on 2016 to 2022 and tested once on January 2023 to November 2026. Limitations: 97.5% of articles carry a date but no time, and the files cannot show when each headline version became public, so the news results assume each headline was available by the end of the day after its date. The test years were also seen in earlier project work.
+**Scope.** We tested whether gold, Fed and macro headlines help time GLD, in two ways: switching between trading methods by news "regime", and simple buy or sell rules on sudden moves in a headline topic, with no model. Data: the three article files on the team Drive (54,652 articles from 11 publishers, 2006 to November 2026; only headlines are used) and GLD daily prices. Rules and models were set on 2016 to 2022 and tested once on January 2023 to November 2026. Limitations: 97.5% of articles carry a date but no time, and the files cannot show when each headline version became public, so the news results assume each headline was available by the end of the day after its date. The test years were also seen in earlier project work.
 
 ## The result
 
