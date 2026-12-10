@@ -1,7 +1,7 @@
 """Headline-factor event rules for GLD on the frozen news-regime split (no statistical model).
 
 Run from the repo root after news_regimes.py:
-    uv run --group ml python 05_backtest/news_event_rules.py
+    uv run --group ml python 04_models/rule_based/news_event_rules.py
 
 Inputs: 01_data/raw GLD prices (through news_regimes.calendar_prices) and
 01_data/processed/news_daily_features.parquet, the five-session headline factor shares
@@ -32,7 +32,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from arch.bootstrap import SPA
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "05_backtest"))
 import news_regimes as nr
 
 OUT = nr.OUT
