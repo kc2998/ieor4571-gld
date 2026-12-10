@@ -320,7 +320,7 @@ def main():
         run_at_utc=datetime.now(timezone.utc), seed=nr.SEED, cost_per_unit_turnover=nr.COST, reps=REPS,
         code_sha256=nr.sha(Path(__file__)), news_regimes_code_sha256=nr.sha(Path(nr.__file__)),
         features_sha256=nr.sha(nr.DERIVED / "news_daily_features.parquet"),
-        price_sha256=nr.sha(nr.RAW / "GLD_daily_2004_2026_yfinance.csv"),
+        price_sha256=nr.sha(nr.RAW / "GLD_daily_2004_2026-11-17.csv"),
         grid=dict(factors=FACTORS, signals=SIGNALS, directions=DIRECTIONS, quantiles=QUANTILES, actions=ACTIONS, holds=HOLDS, min_onsets_train_and_validation=MIN_EVENTS),
         training="2016-01-01 to 2019-12-31 (thresholds)", validation="2020-2022, 754 completed intervals (selection)",
         test="971 intervals, signals 2023-01-03 to 2026-11-13", strict_news_rows=0, **summary,

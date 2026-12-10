@@ -2,7 +2,7 @@
 
 Run from the repo root (scikit-learn comes from the ml dependency group):
     uv run --group ml python 05_backtest/news_regimes.py
-Inputs: 01_data/raw/GLD_daily_2004_2026_yfinance.csv and Kevin's three article files
+Inputs: 01_data/raw/GLD_daily_2004_2026-11-17.csv and Kevin's three article files
 (news_2006_2015_articles.parquet, atn_articles.parquet, news_2020_2026_articles.parquet)
 in 01_data/raw/. Outputs go to results/news_regimes/ (figures in its figures/ folder) and
 derived data to 01_data/processed/. Use --inventory-only to profile the files currently
@@ -133,7 +133,7 @@ def load_inventory():
 
 
 def calendar_prices():
-    p = pd.read_csv(RAW / "GLD_daily_2004_2026_yfinance.csv", parse_dates=["Date"]).set_index("Date")
+    p = pd.read_csv(RAW / "GLD_daily_2004_2026-11-17.csv", parse_dates=["Date"]).set_index("Date")
     cal = xc.get_calendar("XNYS", start="2004-01-01", end="2026-12-31")
     schedule = cal.schedule.copy()
     schedule.index = pd.DatetimeIndex(schedule.index).tz_localize(None)
@@ -142,7 +142,7 @@ def calendar_prices():
     extra = p.index.difference(expected)
     save_json("calendar_check.json", dict(missing_price_sessions=list(missing),
               unexpected_price_dates=list(extra), price_rows=len(p), calendar="XNYS",
-              price_sha256=sha(RAW / "GLD_daily_2004_2026_yfinance.csv")))
+              price_sha256=sha(RAW / "GLD_daily_2004_2026-11-17.csv")))
     assert not len(missing) and not len(extra) and not p.index.duplicated().any()
     p["cutoff"] = schedule.loc[p.index, "close"] + pd.Timedelta(minutes=30)
     p["fill_time"] = schedule.loc[p.index, "open"].shift(-1)
