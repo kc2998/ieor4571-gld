@@ -15,6 +15,10 @@ dependencies = [
     "yfinance>=0.2.50",
     # Plots
     "matplotlib>=3.9",
+    # Volatility models and bootstrap tests (GARCH, SPA, stationary bootstrap)
+    "arch>=7.0",
+    # Exchange trading calendar for the news-regime backtest
+    "exchange-calendars>=4.5",
     # Config files in configs/
     "pyyaml>=6.0",
     # Notebooks and Quarto
