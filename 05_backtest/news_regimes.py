@@ -2,7 +2,7 @@
 
 Run from the repo root (scikit-learn comes from the ml dependency group):
     uv run --group ml python 05_backtest/news_regimes.py
-Inputs: 01_data/raw/GLD_daily_2004_2026-11-17.csv and Kevin's three article files
+Inputs: 01_data/raw/GLD_daily_2004_2026-11-17.csv and the three article files from the team Drive
 (news_2006_2015_articles.parquet, atn_articles.parquet, news_2020_2026_articles.parquet)
 in 01_data/raw/. Outputs go to results/news_regimes/ (figures in its figures/ folder) and
 derived data to 01_data/processed/. Use --inventory-only to profile the files currently
