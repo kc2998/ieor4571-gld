@@ -41,7 +41,7 @@ con = connect()
 def q(sql: str) -> pd.DataFrame:
     return con.sql(sql).df()
 
-CONTACT = "kc2998@columbia.edu"       # same as in fill_reuters_bodies.qmd
+CONTACT = "your_uni@columbia.edu"       # same as in fill_reuters_bodies.qmd
 session = PoliteSession(contact=CONTACT, delay=2.0)
 
 OUT_DIR = RAW_NEWS / "discovery"
