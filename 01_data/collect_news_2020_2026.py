@@ -32,7 +32,7 @@ import trafilatura
 from gold.data.webfetch import PoliteSession, cnbc_sitemap_day, wayback_list
 from gold.paths import RAW_NEWS
 
-CONTACT = "kc2998@columbia.edu"
+CONTACT = "your_uni@columbia.edu"
 OUT = RAW_NEWS / "collect_2020"
 OUT.mkdir(parents=True, exist_ok=True)
 
