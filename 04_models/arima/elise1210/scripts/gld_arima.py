@@ -22,23 +22,34 @@ def load_data(path):
  d['simple_return']=d.Close.pct_change(fill_method=None)
  return d
 
-def forecast_walk(d,name,start,end,refit_every=21):
+def forecast_walk(d,name,start,end,refit_every=21, predictors=None):
  """Forecast at origin close, using only observations up to that close.
  Refit on an expanding history every 21 origins; update states every session.
  Target is the single return from origin+1 close to origin+2 close, not a
  cumulative two-session return. Fit percent log returns for numerical stability.
  """
  order,seasonal=CANDIDATES[name]
+ # A return at date i uses predictor returns at i-2, known at both forecast horizons.
+ def exog(a,b):
+  if predictors is None:
+   return {}
+  assert a>=3
+  return {'exog': x[a-2:b-2]}
+ if predictors is not None:
+  assert predictors.index.equals(d.index)
+  x=predictors.to_numpy()*100
+  assert np.isfinite(x[1:]).all()
+ first=1 if predictors is None else 3
  targets=np.flatnonzero((d.index>=pd.Timestamp(start))&(d.index<=pd.Timestamp(end)))
  origins=targets-2
  assert len(origins) and origins.min()>200
  rows=[]; audit=[]; fit=None; last=None
  for k,j in enumerate(origins):
-  history=d.log_return.iloc[1:j+1].to_numpy()*100
+  history=d.log_return.iloc[first:j+1].to_numpy()*100
   if k%refit_every==0 or fit is None:
    with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter('always')
-    candidate=SARIMAX(history,order=order,seasonal_order=seasonal,trend='c',
+    candidate=SARIMAX(history,**exog(first,j+1),order=order,seasonal_order=seasonal,trend='c',
       enforce_stationarity=True,enforce_invertibility=True).fit(disp=False,maxiter=150)
    converged=bool(candidate.mle_retvals.get('converged',False))
    audit.append({'model':name,'origin':str(d.index[j].date()),'nobs':len(history),
@@ -46,15 +57,15 @@ def forecast_walk(d,name,start,end,refit_every=21):
    if not converged:
     # Retry the same specification; no test-based model search.
     with warnings.catch_warnings(record=True):
-     candidate=SARIMAX(history,order=order,seasonal_order=seasonal,trend='c',
+     candidate=SARIMAX(history,**exog(first,j+1),order=order,seasonal_order=seasonal,trend='c',
        enforce_stationarity=True,enforce_invertibility=True).fit(disp=False,maxiter=400,method='powell')
     if not candidate.mle_retvals.get('converged',False):
      raise RuntimeError(f'Failed fit: {name} at {d.index[j]}')
     audit[-1]['retry_converged']=True
    fit=candidate
   else:
-   fit=fit.extend(d.log_return.iloc[last+1:j+1].to_numpy()*100)
-  predicted=np.asarray(fit.forecast(steps=2))/100
+   fit=fit.extend(d.log_return.iloc[last+1:j+1].to_numpy()*100,**exog(last+1,j+1))
+  predicted=np.asarray(fit.forecast(steps=2,**exog(j+1,j+3)))/100
   rows.append({'target_date':d.index[j+2],'origin_date':d.index[j],
    'entry_date':d.index[j+1],'forecast_h1':predicted[0],'forecast_h2':predicted[1],
    'historical_mean':history.mean()/100,'actual_log_return':d.log_return.iloc[j+2],
