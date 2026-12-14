@@ -1,0 +1,474 @@
+---
+title: "News 2020 to today: one article file"
+subtitle: "Combine the collected Reuters, Kitco and CNBC news into the atn_articles format"
+date: 2026-11-21
+execute:
+  warning: false
+---
+
+## Purpose
+
+`02_all_the_news_qc.qmd` built `atn_articles.parquet` for January 2016 to April 2020. The collection scripts in `01_data/` gathered the same kinds of news for April 2020 to today from other sources (see `00_docs/03_news_qc_report.md` and `collect_2020/`):
+
+| Source | What | Period |
+|---|---|---|
+| Reuters archive sitemaps | every Reuters URL; the slug is the headline | Apr 2020 to Oct 2023 |
+| Reuters pages (direct, then Wayback copies) | full text of gold stories | Apr 2020 to today |
+| Kitco off-the-wire | reposts of Reuters gold reports, plus some Kitco rewrites | 2023 to today |
+| CNBC daily sitemaps and pages | every headline; full text of gold and Fed stories | Apr 2020 to today |
+
+This notebook turns them into one file with the same columns as `atn_articles.parquet`, so the two periods can be stacked: one row per story, clean text where we have it, `trade_date`, gold and macro tiers, and gold driver tags. It also builds per outlet daily totals for attention shares.
+
+## Decision log
+
+| Step | Decision | Why |
+|---|---|---|
+| Sources | Reuters archive sitemaps (headlines) + direct, Wayback and Kitco pages (text) for gold; CNBC sitemaps + pages for gold and macro | Reuters refuses scripted requests since Nov 2026; these are the routes that reach the same stories |
+| Kitco | Kitco items with a "(Reuters)" dateline count as Reuters stories (publication Reuters, syndicated_from Kitco); the rest as publication Kitco | 86% are Reuters reposts; keeps the Reuters gold report series continuous after Oct 2023 |
+| Dedup | Same story if headline words overlap >= 0.7 on the same day, or 1 day apart across sources only; keep sitemap > Wayback > Kitco, moving text to the kept row | Merges the day's updated versions and reposts without merging separate reports on consecutive days |
+| Text | Cut to the lede at the Reuters dateline (with or without "(Reuters)"), drop page chrome and footers | Same idea as the QC STRIP rules, so text features compare across periods |
+| Gold tiers | Report = Reuters gold-led headline without miner words (core); other gold titles: strict body rule (core), broad rule or no text (broad) | QC5 rules; agree with the QC on 1,542 of 1,570 core stories in 2019 |
+| Macro tiers | CNBC titles only: Fed core (not regulation, Treasury business, Fed Circuit, foreign), data core (US named, or US body), rest mention | QC6 rules; Reuters macro headlines are left out because they end in Oct 2023 |
+| trade_date | Next trading day after the publication date (GLD calendar); after GLD's last date, next weekday, flagged `trade_date_estimated` | QC4 rule for date-only sources: no look ahead |
+| Outlet totals | Reuters totals from the sitemaps (to Oct 2023), CNBC from its main-site sitemap | Needed for attention shares; levels differ from All the News, so standardize within period |
+| Gaps | Oct 2023 to Sep 2024 has a core gold story on 60% to 81% of trading days; days without one are missing, not zero | Free sources hold no more; Factiva is the option to fill (collect_2020/missing_fulltext_days.csv) |
+
+## Setup
+
+```{python}
+# Setup: paths, DuckDB, the GLD trading calendar, and the QC rules reused from 02_all_the_news_qc.qmd
+import hashlib
+import json
+import re
+from datetime import date
+
+import duckdb
+import pandas as pd
+
+from gold.paths import PROCESSED, RAW, RAW_NEWS
+
+COL = RAW_NEWS / "collect_2020"
+con = duckdb.connect()
+
+def q(sql: str) -> pd.DataFrame:
+    return con.sql(sql).df()
+
+def read_jsonl(name: str) -> pd.DataFrame:
+    with open(COL / name) as f:
+        return pd.DataFrame(json.loads(line) for line in f if line.strip())
+
+# Trading calendar from GLD; dates after the last GLD date use weekdays (flagged)
+gld = pd.read_csv(RAW / "GLD_daily_2015_2026.csv")
+TRADING = pd.DatetimeIndex(sorted(pd.to_datetime(gld[[c for c in gld.columns if c.lower() == "date"][0]])))
+LAST_GLD = TRADING.max()
+
+# QC5 gold rules (same words and thresholds)
+GOLD_RE = r"\bgold\b|bullion|precious metal"
+PRICE_RE = r"spot gold|gold prices?|per ounce|an ounce|/oz|gold futures|safe[- ]haven|bullion"
+FLOWS_RE = (r"demand|premiums?|discounts?|reserves?|imports?|exports?|\betfs?\b|holdings|"
+            r"central bank|jewell?ery|coins?")
+MINER_RE = r"\bmines?\b|miners?|mining|production|output|exploration|acquisition|shareholders?"
+NOISE_WORDS_RE = (
+    r"olympic|medal|world cup|championship|winter games|"
+    r"swimming|archery|skating|skiing|gymnastic|athletics|boxing|cycling|rowing|sailing|dressage|"
+    r"badminton|volleyball|hockey|judo|wrestling|fencing|weightlifting|canoe|tennis|soccer|football|"
+    r"rose gold|gold card|live gold|gold standard|gold rush|golden globe"
+)
+FLASH_RE = r"^\*?spot gold"
+
+# QC6 macro rules (title versions)
+FED_RE = r"federal reserve|\bfed\b|fomc|powell|yellen|fed chair"
+US_RATES_RE = r"treasur(y|ies)|u\.?s\.? (bond )?yields?|10-year|yield curve|rate hikes?|rate cuts?"
+MACRO_DATA_RE = (r"inflation|consumer prices|\bcpi\b|\bpce\b|payrolls|jobless|unemployment|jobs report|"
+                 r"job growth|\bgdp\b|retail sales|\bism\b|factory activity|manufacturing|\bpmi\b|"
+                 r"consumer confidence|consumer spending|housing starts|durable goods|recession")
+US_RE = r"\bu\.?s\.?\b|\bus\b|america|wall st|federal reserve|\bfed\b"
+FOREIGN_RE = (r"\becb\b|bank of japan|\bboj\b|bank of england|\bboe\b|pboc|people.s bank|\brbi\b|"
+              r"central bank|euro ?zone|china|chinese|japan|german|britain|british|\buk\b|india|brazil|"
+              r"canada|australia|turkey|turkish|russia|mexico|korea|france|italy|spain|swiss|sweden|"
+              r"norway|nigeria|south africa|indonesia|philippines|thai|argentin|egypt|poland|asia|europe")
+REG_RE = (r"\bfines?\b|\bfined\b|stress tests?|supervis|regulat|oversight|capital rules?|volcker|"
+          r"enforcement|living wills?|bank control|bank-controlling")
+TREASURY_DEPT_RE = (r"auctions? set|to sell \$|treasury secretary|mnuchin|yellen says treasury|treasury nominee|"
+                    r"treasury department|treasury to sell|treasury.s schedule|treasury chief")
+RATES_WORD_RE = r"treasuries|yields?|\bbonds?\b|yield curve|rate hikes?|rate cuts?|interest rates?"
+FED_CIRCUIT_RE = r"fed(eral)? circuit"
+
+# QC6h gold driver tags (title + first 600 chars)
+GOLD_DRIVERS = {
+    "drv_fed":        r"\bfed\b|federal reserve|rate hikes?|rate cuts?|interest rates?|powell|yellen|fomc",
+    "drv_dollar":     r"\bdollar\b|greenback",
+    "drv_geo":        r"\bwar\b|military|missiles?|geopolitic|tensions?|north korea|\biran\b|syria|strikes? on|attack",
+    "drv_trade":      r"tariffs?|trade war|trade deal|trade talks|trade dispute|trade truce",
+    "drv_inflation":  r"inflation|consumer prices",
+    "drv_disease":    r"virus|outbreak|epidemic|pandemic",
+    "drv_safe_haven": r"safe[- ]haven",
+    "drv_equities":   r"\bstocks?\b|equities|wall st|s&p",
+    "drv_data":       r"payrolls|jobs report|jobs data|\bgdp\b|retail sales|\bdata\b",
+    "drv_physical":   r"physical|jewel|imports?|central banks? (buy|purchas)|\betfs?\b|holdings|"
+                      r"(india|indian|china|chinese|asian?) (demand|buying|buyers)",
+}
+atn_cols = list(q(f"SELECT * FROM '{(PROCESSED / 'atn_articles.parquet').as_posix()}' LIMIT 0").columns)
+print(f"trading days to {LAST_GLD.date()}; atn_articles has {len(atn_cols)} columns")
+```
+
+## Reuters: headlines from the archive sitemaps, text where we have it
+
+```{python}
+# Reuters 1: every gold URL in the archive sitemaps from 2020-04-01 (the slug is the headline), joined
+# to full text: archived copies (matched to the sitemap URL) or the pages fetched directly in 2020.
+# BRIEF items are left out, as in QC1.
+sm = q(f"""
+    SELECT day, url
+    FROM read_json('{(COL / "reuters_sitemap_urls.jsonl").as_posix()}', format = 'newline_delimited',
+                   columns = {{'day': 'VARCHAR', 'url': 'VARCHAR', 'title': 'VARCHAR', 'lastmod': 'VARCHAR'}})
+    WHERE day >= '2020-04-01'
+      AND regexp_matches(lower(url), '-gold-|/gold-|bullion|precious')
+      AND NOT regexp_matches(url, '/brief-')
+""")
+
+def slug_title(url: str) -> str:
+    slug = url.split("?")[0].rstrip("/").split("/")[-1]
+    slug = re.sub(r"-id[A-Z]{2}[A-Z0-9]+$", "", slug)
+    slug = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", slug)
+    words = slug.replace("-", " ")
+    return words[:1].upper() + words[1:]
+
+sm["slug_title"] = sm["url"].map(slug_title)
+sm = sm[sm["slug_title"].str.lower().str.contains(GOLD_RE, regex=True)].drop_duplicates("url")
+
+arch = read_jsonl("pages_reuters_archive.jsonl")
+arch = arch[arch["ok"] & arch["sitemap_url"].notna()][["sitemap_url", "page_title", "text"]]
+arch = arch.rename(columns={"sitemap_url": "url"}).assign(body_source="wayback")
+direct = read_jsonl("pages_reuters.jsonl")
+direct = direct[direct["ok"].fillna(False).astype(bool)][["url", "page_title", "text"]].assign(body_source="reuters")
+bodies = pd.concat([direct, arch]).drop_duplicates("url")
+reuters_sm = sm.merge(bodies, on="url", how="left")
+reuters_sm["title"] = reuters_sm["page_title"].fillna(reuters_sm["slug_title"])
+reuters_sm["body_source"] = reuters_sm["body_source"].fillna("none")
+reuters_sm["channel"] = "reuters_sitemap"
+
+print(f"{len(reuters_sm):,} Reuters gold headlines, {reuters_sm['text'].notna().sum():,} with full text")
+reuters_sm.groupby(pd.to_datetime(reuters_sm["day"]).dt.year).agg(
+    headlines=("url", "size"), with_text=("text", lambda s: s.notna().mean().round(2)))
+```
+
+**Result:** 12,419 Reuters gold headlines from the archive sitemaps (April 2020 to October 2023), 2,503 of them with full text. The text share falls from 40% in 2020 to 10% in 2023 because most of these URLs are updates and miner or industry stories; what matters is one full report per day, checked in the coverage cell.
+
+## After October 2023: Wayback copies of Reuters and Kitco's reposts
+
+```{python}
+# Reuters 2: pages that are not in the sitemaps (new site after Oct 2023, via the Wayback Machine)
+# and Kitco's off-the-wire gold items. Kitco items with a "(Reuters)" dateline are Reuters stories
+# (publication Reuters, syndicated_from Kitco channel); the rest are Kitco's own rewrites.
+def page_rows(df, channel):
+    df = df[df["ok"].fillna(False).astype(bool)].copy()
+    return pd.DataFrame({"day": df["day"], "url": df["url"].str.split("?").str[0], "title": df["page_title"],
+                         "text": df["text"], "body_source": channel, "channel": channel})
+
+wb_new = read_jsonl("pages_reuters_archive.jsonl")
+wb_new = wb_new[wb_new["sitemap_url"].isna()]
+recent = pd.concat([page_rows(wb_new, "wayback"),
+                    page_rows(read_jsonl("pages_reuters_wayback.jsonl"), "wayback"),
+                    page_rows(read_jsonl("pages_kitco.jsonl"), "kitco")]).drop_duplicates("url")
+recent["is_reuters"] = (recent["channel"] != "kitco") | recent["text"].str[:700].str.contains(r"\(Reuters\)", regex=True)
+print(recent.groupby(["channel", "is_reuters"]).size().rename("pages").to_string())
+```
+
+**Result:** After the sitemaps end: 1,863 Kitco reposts carry a "(Reuters)" dateline and 309 are Kitco's own rewrites (Indian demand, mining permits); 73 Reuters pages come from the Wayback Machine.
+
+```{python}
+# Dedup: the same Reuters story can come from the sitemap (one URL per update of the day's report),
+# a Wayback copy and a Kitco repost. Two rows are the same story if their headline words overlap
+# (Jaccard >= 0.7) and they are on the same day, or 1 day apart when they come from different sources
+# (a repost can carry the next day's date). Within one source, consecutive days are never merged:
+# "Gold steadies as dollar firms" can be Monday's and Tuesday's report.
+# Priority: sitemap row (has the Reuters headline) > Wayback copy > Kitco.
+def words(t: str) -> frozenset:
+    return frozenset(re.findall(r"[a-z]{3,}", re.sub(r"^[A-Z ]+-", "", str(t)).lower()))
+
+rows = pd.concat([reuters_sm.assign(rank=0), recent.assign(rank=recent["channel"].map({"wayback": 1, "kitco": 2}))],
+                 ignore_index=True)
+rows["w"] = rows["title"].map(words)
+rows["d"] = pd.to_datetime(rows["day"])
+rows = rows.sort_values(["rank", "d"]).reset_index(drop=True)
+
+keep, by_day = [], {}
+for i, r in rows.iterrows():
+    dup = None
+    for dd in (-1, 0, 1):
+        for j in by_day.get(r["d"] + pd.Timedelta(days=dd), []):
+            o = rows.at[j, "w"]
+            if dd != 0 and rows.at[j, "channel"] == r["channel"]:
+                continue
+            if r["w"] and o and len(r["w"] & o) / len(r["w"] | o) >= 0.7:
+                dup = j
+                break
+        if dup is not None:
+            break
+    if dup is None:
+        keep.append(i)
+        by_day.setdefault(r["d"], []).append(i)
+    elif pd.isna(rows.at[dup, "text"]) and pd.notna(r["text"]):
+        # keep the higher priority row but take the text from the duplicate
+        rows.loc[dup, ["text", "body_source"]] = [r["text"], r["body_source"]]
+gold_rows = rows.loc[keep].copy()
+print(f"{len(rows):,} candidate rows -> {len(gold_rows):,} after dedup")
+gold_rows.groupby("channel").agg(rows=("url", "size"), with_text=("text", lambda s: s.notna().mean().round(2)))
+```
+
+**Result:** 14,664 candidate rows become 8,438 stories. Most merges are the day's updated versions of the same report; Kitco reposts of a Reuters story already in the sitemaps are dropped in 2023, and Kitco becomes the main source from November 2023.
+
+## CNBC: gold and macro headlines, text where fetched
+
+```{python}
+# CNBC: every sitemap headline from 2020-04-01 whose title matches the gold, Fed, US rates or macro
+# data families (QC5, QC6), joined to the gold and Fed pages fetched by the collection run.
+cn = read_jsonl("cnbc_sitemap.jsonl").drop_duplicates("url")
+cn = cn[cn["url_date"] >= "2020-04-01"]
+tl = cn["title"].str.lower()
+fam = (tl.str.contains(GOLD_RE) | tl.str.contains(FED_RE) | tl.str.contains(US_RATES_RE)
+       | tl.str.contains(MACRO_DATA_RE))
+cn_pages = read_jsonl("pages_cnbc.jsonl")
+cn_pages = cn_pages[cn_pages["ok"].fillna(False).astype(bool)][["url", "text"]]
+cnbc_rows = (cn[fam].merge(cn_pages, on="url", how="left")
+             .rename(columns={"url_date": "day"})
+             .assign(body_source=lambda d: d["text"].notna().map({True: "cnbc", False: "none"}),
+                     channel="cnbc", publication="CNBC"))
+print(f"{len(cn):,} CNBC stories; {len(cnbc_rows):,} in the gold or macro families, "
+      f"{cnbc_rows['text'].notna().sum():,} with text")
+cnbc_rows.groupby("subsite").size().rename("rows").to_frame()
+```
+
+**Result:** 165,180 CNBC stories since April 2020; 13,625 match the gold or macro families, 5,467 with text (the gold and Fed pages fetched). 681 come from CNBC sub-sites (Investing Club, Make It) and are marked in `subsite`.
+
+## Clean text, tiers and dates
+
+```{python}
+# Clean text: same idea as the QC STRIP rules and fill_reuters_bodies.qmd. Cut everything before the
+# lede (bullets, version note, byline) at the Reuters dateline, and drop page chrome and footers.
+MONTH = r"(?:Jan|Feb|March|April|May|June|July|Aug|Sept|Oct|Nov|Dec)[a-z]*\.?"
+REUTERS_DATELINE_RE = re.compile(r"^.{0,900}?\(Reuters\) - ", re.S)
+PLAIN_DATELINE_RE = re.compile(r"^.{0,900}?(?:\n|^)\s*(?:[A-Z][A-Z.'/ ]+,? )?" + MONTH + r" \d{1,2},? (?:- )?", re.S)
+HEAD_JUNK_RE = re.compile(r"^(?:\s*(?:Currencies|Markets|\d+ Min Read|\|)\s*\n)+")
+TAIL_RE = re.compile(r"\s*(?:\(?Reporting by [^\n]{0,300}|Sign up here\.|Our Standards:.*|"
+                     r"Get the Kitco News App.*|Disclaimer:.*)$", re.S)
+
+def clean(text, reuters: bool):
+    if not isinstance(text, str):
+        return None
+    t = HEAD_JUNK_RE.sub("", text)
+    if reuters:
+        m = REUTERS_DATELINE_RE.match(t) or PLAIN_DATELINE_RE.match(t)
+        if m:
+            t = t[m.end():]
+    for _ in range(3):                                   # footers can stack
+        t = TAIL_RE.sub("", t)
+    return t.strip()
+
+gold_rows["publication"] = gold_rows["is_reuters"].fillna(True).map({True: "Reuters", False: "Kitco"})
+allrows = pd.concat([gold_rows, cnbc_rows], ignore_index=True)
+allrows["article_clean"] = [clean(t, p == "Reuters") for t, p in zip(allrows["text"], allrows["publication"])]
+allrows["clean_len"] = allrows["article_clean"].str.len()
+print(allrows.groupby("publication")["clean_len"].describe()[["count", "50%"]].round(0).to_string())
+```
+
+**Result:** Clean text has the same length as in the QC era: median 1,932 characters for Reuters (QC: about 2,400 for the gold report before cleaning), 1,799 for Kitco rewrites, 2,964 for CNBC.
+
+```{python}
+# Gold tiers (QC5 logic). Daily gold report = Reuters story whose headline starts with gold (wire tag
+# PRECIOUS- or a "Gold ..." headline) and has no miner word: core. Other stories with gold in the title:
+# core by the strict body rule, broad by the broad rule; without text, broad only. Noise titles dropped.
+def cnt(pat, s):
+    return s.str.count(pat)
+
+tl = allrows["title"].str.lower().fillna("")
+body = (tl + " " + allrows["article_clean"].fillna("").str.lower())
+n_gold, n_price = cnt(r"\bgold\b|bullion", body), cnt(PRICE_RE, body)
+n_flows, n_miner = cnt(FLOWS_RE, body), cnt(MINER_RE, body)
+pf = n_price + n_flows
+strict = (n_gold >= 2) & (pf >= 2) & (pf > n_miner)
+broad = strict | (n_gold >= 3) | ((n_gold >= 2) & (n_miner >= 2))
+
+t_gold = tl.str.contains(GOLD_RE) & ~tl.str.contains(NOISE_WORDS_RE)
+has_text = allrows["clean_len"].fillna(0) >= 300
+is_report = ((allrows["publication"] == "Reuters")
+             & tl.str.replace(r"^((update \d+|refile|corrected)-)*precious-", "", regex=True).str.match(r"(spot )?gold\b")
+             & ~tl.str.contains(MINER_RE))
+is_flash = tl.str.contains(FLASH_RE)
+allrows["gold_kept_by"] = None
+allrows.loc[t_gold & has_text, "gold_kept_by"] = "body"
+allrows.loc[t_gold & ~has_text, "gold_kept_by"] = "headline"
+allrows.loc[t_gold & is_flash, "gold_kept_by"] = "flash"
+allrows.loc[t_gold & is_report, "gold_kept_by"] = "report"
+allrows["gold_core"] = t_gold & (is_report | is_flash | (has_text & strict))
+allrows["gold_broad"] = allrows["gold_core"] | (t_gold & (~has_text | broad))
+pd.crosstab(allrows["gold_kept_by"].fillna("not gold"), [allrows["publication"], allrows["gold_core"]])
+```
+
+**Result:** Reuters has 4,499 daily gold report stories (core) and 1,964 gold headlines without text (broad only). Bodies decide the rest: 613 Reuters, 524 CNBC and 155 Kitco stories pass the strict body rule.
+
+```{python}
+# Macro tiers (QC6 logic on titles): Fed core = Fed or US rates title, not regulation, not Treasury
+# Department business, not the Fed Circuit court, not foreign; data core = US data title (US named, or
+# no country and the body points to the US); foreign or no-country without text -> mention.
+def has(pat):
+    return tl.str.contains(pat)
+
+t_fed, t_rates, t_data = has(FED_RE), has(US_RATES_RE), has(MACRO_DATA_RE)
+t_us, t_foreign = has(US_RE), has(FOREIGN_RE)
+fed_pass = (t_fed & ~has(REG_RE) & ~has(FED_CIRCUIT_RE)) | (
+    t_rates & has(RATES_WORD_RE) & ~has(TREASURY_DEPT_RE) & (t_us | ~t_foreign))
+n_us = cnt(r"\bu\.s\.|united states|federal reserve|\bfed\b|labor department|commerce department|"
+           r"bureau of labor|treasury yields?|wall street|americans|nonfarm", body)
+n_foreign = cnt(FOREIGN_RE, body)
+data_pass = t_data & (t_us | (~t_foreign & has_text & (n_us >= 2) & (n_us >= n_foreign)))
+cnbc = allrows["publication"] == "CNBC"
+allrows["fed_core"] = cnbc & fed_pass & ~t_foreign
+allrows["data_core"] = cnbc & data_pass & ~t_foreign
+allrows["macro_mention"] = cnbc & ~allrows["fed_core"] & ~allrows["data_core"] & (
+    (t_fed | t_rates | t_data) & ~has(FED_CIRCUIT_RE))
+allrows[["fed_core", "data_core", "macro_mention"]].sum().rename("CNBC rows").to_frame()
+```
+
+**Result:** CNBC macro tiers from titles: 5,943 Fed core, 1,571 US data core, 6,352 mentions (foreign, no-country without text, or other macro words).
+
+```{python}
+# Driver tags on core gold stories (QC6h: title + first 600 chars, "trade war" is not a war);
+# trade_date as in QC4 for date-only sources: the next trading day after the publication date.
+txt600 = (tl + " " + allrows["article_clean"].fillna("").str[:600].str.lower())
+for c, p in GOLD_DRIVERS.items():
+    src = txt600.str.replace("trade war", "trade dispute") if c == "drv_geo" else txt600
+    allrows[c] = allrows["gold_core"] & src.str.contains(p)
+
+eff = pd.to_datetime(allrows["day"]) + pd.Timedelta(days=1)
+pos = TRADING.searchsorted(eff)
+allrows["trade_date"] = [TRADING[p] if p < len(TRADING) else pd.NaT for p in pos]
+late = allrows["trade_date"].isna()
+allrows.loc[late, "trade_date"] = (eff[late] + pd.offsets.BDay(0))        # after GLD's last date: next weekday
+allrows["trade_date_estimated"] = late
+print(f"trade_date after the last GLD date (weekday estimate): {late.sum()} rows")
+print("gold driver shares among core gold stories, by year:")
+core = allrows[allrows["gold_core"]]
+core.groupby(pd.to_datetime(core["day"]).dt.year)[list(GOLD_DRIVERS)].mean().round(2).rename(columns=lambda c: c[4:])
+```
+
+**Result:** Driver shares follow the known story: disease 44% in 2020, Fed 54% to 61% in 2022 to 2024 (hiking cycle), trade 36% in 2025 (tariffs), geopolitics rising to 40% in 2026. 40 rows fall after the last GLD date (2026-11-11) and get the next weekday as an estimated trade_date.
+
+## Save and check
+
+```{python}
+# Save in the atn_articles format (same columns and types), plus three extra columns: channel
+# (where the row came from), trade_date_estimated, and subsite (CNBC sub-sites such as make-it).
+out = allrows[allrows["gold_broad"] | allrows["fed_core"] | allrows["data_core"] | allrows["macro_mention"]].copy()
+out["article_id"] = out["channel"] + "_" + out["url"].map(lambda u: hashlib.md5(u.encode()).hexdigest()[:12])
+out["section"] = out["channel"]
+out["author"] = None
+out["ts"] = pd.to_datetime(out["day"])
+out["has_time"] = False
+out["is_brief"] = False
+out["syndicated_from"] = None
+out.loc[out["channel"] == "kitco", "syndicated_from"] = "Kitco"
+out["is_live_page"] = False
+out["body_usable"] = out["clean_len"].fillna(0) >= 300
+out["trade_date"] = pd.to_datetime(out["trade_date"]).dt.date
+out["clean_len"] = out["clean_len"].astype("Int64")
+out = out[atn_cols + ["channel", "trade_date_estimated", "subsite"]].sort_values(["trade_date", "publication", "url"])
+
+OUT_FILE = PROCESSED / "news_2020_2026_articles.parquet"
+out.to_parquet(OUT_FILE, index=False)
+print(f"saved {len(out):,} rows to {OUT_FILE.name} ({OUT_FILE.stat().st_size / 1e6:.1f} MB)")
+
+checks = {
+    "rows": len(out),
+    "duplicate urls": int(out["url"].duplicated().sum()),
+    "duplicate article_id": int(out["article_id"].duplicated().sum()),
+    "missing trade_date": int(out["trade_date"].isna().sum()),
+    "trade_date before publication": int((pd.to_datetime(out["trade_date"]) < out["ts"]).sum()),
+    "gold core / broad": f"{int(out['gold_core'].sum()):,} / {int(out['gold_broad'].sum()):,}",
+    "fed core / data core / mention": f"{int(out['fed_core'].sum()):,} / {int(out['data_core'].sum()):,} / {int(out['macro_mention'].sum()):,}",
+    "gold core with usable body": f"{out.loc[out['gold_core'], 'body_usable'].mean():.1%}",
+    "first / last trade_date": f"{out['trade_date'].min()} / {out['trade_date'].max()}",
+}
+pd.Series(checks, name="value").to_frame()
+```
+
+**Result:** 21,097 rows saved, no duplicate URL or article_id, no missing trade_date, none before publication. 5,793 core and 8,184 broad gold stories; 71.4% of core gold stories have a usable body (the QC era had 96.3% after filling).
+
+```{python}
+# Coverage: share of trading days with at least one core gold story, and with a usable gold report
+# body, per quarter (the daily gold series needs one story a day; QC5 had 99.6% to 100% in 2016 to 2020)
+td = pd.DataFrame({"trade_date": TRADING[TRADING >= "2020-04-02"].date})
+g = out[out["gold_core"]]
+cov = td.assign(
+    core=td["trade_date"].isin(set(g["trade_date"])),
+    core_with_text=td["trade_date"].isin(set(g.loc[g["body_usable"], "trade_date"])),
+    report=td["trade_date"].isin(set(g.loc[g["gold_kept_by"] == "report", "trade_date"])))
+cov.groupby(pd.to_datetime(cov["trade_date"]).dt.to_period("Q"))[["core", "core_with_text", "report"]].mean().round(2).T
+```
+
+**Result:** Core gold coverage is 97% to 100% of trading days every quarter from April 2020 to September 2023 (like 99.6% to 100% in 2016 to 2020), drops to 60% to 81% from October 2023 to September 2024, and is back at 84% to 97% from October 2024. Full text follows the same pattern, with headline-only stretches in 2020 Q3, 2022 Q1 and 2023 Q3.
+
+```{python}
+# Check the tier rules on the overlap with the QC: apply the same title and body rules to the
+# dataset's 2019 Reuters and CNBC rows and compare with the QC tiers (agreement = rules behave alike)
+old = q(f"""
+    SELECT publication, title, article_clean, gold_core AS qc_core, gold_broad AS qc_broad,
+           gold_kept_by AS qc_kept_by, fed_core AS qc_fed
+    FROM '{(PROCESSED / 'atn_articles.parquet').as_posix()}'
+    WHERE year(trade_date) = 2019 AND publication IN ('Reuters', 'CNBC')
+""")
+otl = old["title"].str.lower().fillna("")
+ob = otl + " " + old["article_clean"].fillna("").str.lower()
+o_pf = cnt(PRICE_RE, ob) + cnt(FLOWS_RE, ob)
+o_strict = (cnt(r"\bgold\b|bullion", ob) >= 2) & (o_pf >= 2) & (o_pf > cnt(MINER_RE, ob))
+o_tgold = otl.str.contains(GOLD_RE) & ~otl.str.contains(NOISE_WORDS_RE)
+o_report = ((old["publication"] == "Reuters")
+            & otl.str.replace(r"^((update \d+|refile|corrected)-)*precious-", "", regex=True).str.match(r"(spot )?gold\b")
+            & ~otl.str.contains(MINER_RE))
+old["new_core"] = o_tgold & (o_report | otl.str.contains(FLASH_RE) | ((old["article_clean"].fillna("").str.len() >= 300) & o_strict))
+print("gold core, QC vs these rules (2019 Reuters and CNBC rows):")
+print(pd.crosstab(old["qc_core"], old["new_core"], margins=True).to_string(), "\n")
+print("QC core rows these rules miss, by QC source:")
+old[old["qc_core"] & ~old["new_core"]]["qc_kept_by"].value_counts()
+```
+
+**Result:** On the 2019 rows these rules agree with the QC tiers on 1,542 of 1,570 core gold stories and add only 5; the 28 misses are mostly CNBC desk stories (the sitemaps have no section) and body rule edge cases. The tiers mean the same thing in both periods.
+
+```{python}
+# Outlet daily totals, as atn_outlet_daily.parquet: stories per outlet and trade_date, and topic
+# counts, so features can use attention SHARES. Totals: Reuters from the archive sitemaps (all
+# stories, BRIEF excluded; Apr 2020 to Oct 2023 only), CNBC from its sitemaps (main site).
+def to_trade_date(days: pd.Series) -> pd.Series:
+    eff = pd.to_datetime(days) + pd.Timedelta(days=1)
+    pos = TRADING.searchsorted(eff)
+    return pd.Series([TRADING[p] if p < len(TRADING) else pd.NaT for p in pos], index=days.index)
+
+rt_tot = q(f"""
+    SELECT day, count(*) AS stories
+    FROM read_json('{(COL / "reuters_sitemap_urls.jsonl").as_posix()}', format = 'newline_delimited',
+                   columns = {{'day': 'VARCHAR', 'url': 'VARCHAR', 'title': 'VARCHAR', 'lastmod': 'VARCHAR'}})
+    WHERE day >= '2020-04-01' AND NOT regexp_matches(url, '/brief-')
+    GROUP BY 1
+""").assign(publication="Reuters")
+cn_tot = (cn[cn["subsite"] == ""].groupby("url_date").size().rename("stories").reset_index()
+          .rename(columns={"url_date": "day"}).assign(publication="CNBC"))
+tot = pd.concat([rt_tot, cn_tot])
+tot["trade_date"] = to_trade_date(tot["day"])
+tot = tot.dropna(subset=["trade_date"]).groupby(["trade_date", "publication"])["stories"].sum().reset_index()
+
+topics = (out.assign(trade_date=pd.to_datetime(out["trade_date"]))
+          .groupby(["trade_date", "publication"])[["gold_core", "gold_broad", "fed_core", "data_core", "macro_mention"]]
+          .sum().reset_index())
+daily = tot.merge(topics, on=["trade_date", "publication"], how="outer").fillna(
+    {c: 0 for c in ["gold_core", "gold_broad", "fed_core", "data_core", "macro_mention"]})
+daily = daily[daily["trade_date"] <= LAST_GLD]
+daily["trade_date"] = daily["trade_date"].dt.date
+DAILY_FILE = PROCESSED / "news_2020_2026_outlet_daily.parquet"
+daily.sort_values(["trade_date", "publication"]).to_parquet(DAILY_FILE, index=False)
+print(f"saved {len(daily):,} rows to {DAILY_FILE.name}; stories unknown (NaN) on {daily['stories'].isna().sum():,} rows")
+daily.groupby("publication").agg(days=("trade_date", "nunique"), stories_per_day=("stories", "mean"),
+                                 gold_core_per_day=("gold_core", "mean"), fed_core_per_day=("fed_core", "mean")).round(2)
+```
+
+**Result:** 3,404 outlet days saved. Reuters sitemaps list about 2,300 stories per trading day and CNBC's main site about 87, against 501 and 168 in All the News 2.0: different collections, so attention SHARES shift level at April 2020 and should be standardized within each period (or compared as z-scores) before stacking. Reuters totals are unknown after October 2023 (839 rows with NaN stories).

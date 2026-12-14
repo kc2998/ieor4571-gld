@@ -1,0 +1,400 @@
+---
+title: "All the News 2.0: first look"
+subtitle: "Can this dataset serve as a trusted source control for gold and macro news (2016 to 2020)?"
+date: 2026-11-16
+execute:
+  warning: false
+---
+
+## Purpose
+
+All the News 2.0 is a scraped set of about 2.7M articles from 27 US outlets, January 2016 to April 2020, with full body text. Download it with `01_data/download_all_the_news_2.py`.
+
+In this project it plays the **trusted source control** role from `00_docs/02_news_sources.md`: for 2016 to early 2020, do Reuters and CNBC agree with our backbone sources (GDELT, Guardian, NYT), and does headline sentiment match full text sentiment?
+
+This first part only loads the data and checks quality. Later sections (planned) will cover coverage over time, gold and macro filtering, text quality, and timestamp handling.
+
+Things already known from a quick check:
+
+- `idx` and `article_idx` are stored as 16 bit integers and wrap around (values repeat every 65,536 rows), so they are **not** usable as IDs. We build our own ID from file name and row number.
+- 12,577 rows have no publication, title or text. We drop them.
+- About 960k rows have a plain date (`YYYY-MM-DD`) and many more have `00:00:00`. **Reuters, CNBC and the Economist have no time of day at all**, so the 4pm cutoff cannot be applied to them. The safe rule is to count every date only article toward the **next** trading day.
+- Reuters has about 1,200 to 1,750 gold headlines per year (roughly 5 to 7 per trading day) and a `Commodities` section with 2,800 to 5,800 articles per year. CNBC volume roughly doubles in 2019, a coverage shift to keep in mind.
+
+## Setup
+
+DuckDB queries the Parquet files in place, so we never load all 5 GB into pandas. Only small results come back as DataFrames.
+
+```{python}
+from pathlib import Path
+
+import duckdb
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from gold.paths import RAW_NEWS   # absolute path, works from any working directory
+
+ATN_DIR = RAW_NEWS / "all_the_news_2"
+files = sorted(ATN_DIR.rglob("*.parquet"))
+assert files, f"No Parquet files in {ATN_DIR}. Run 01_data/download_all_the_news_2.py first."
+print(f"{len(files)} files, {sum(f.stat().st_size for f in files) / 1e9:.1f} GB")
+
+con = duckdb.connect()
+con.sql(f"""
+    CREATE OR REPLACE VIEW atn AS
+    SELECT
+        regexp_extract(filename, '([0-9]+)\\.parquet$', 1) || '_' || file_row_number AS article_id,
+        publication,
+        coalesce(try_strptime(date, '%Y-%m-%d %H:%M:%S'),
+                 try_strptime(date, '%Y-%m-%d'))   AS ts,
+        length(date) = 19 AND date NOT LIKE '% 00:00:00' AS has_time,
+        title,
+        article,
+        length(coalesce(article, ''))             AS n_chars,
+        section,
+        author,
+        url
+    FROM read_parquet('{ATN_DIR.as_posix()}/**/*.parquet', filename = true, file_row_number = true)
+    WHERE publication IS NOT NULL
+""")
+
+def q(sql: str) -> pd.DataFrame:
+    """Run SQL against the view and return a DataFrame."""
+    return con.sql(sql).df()
+```
+
+Dates come in two formats: `YYYY-MM-DD HH:MM:SS` and plain `YYYY-MM-DD` (about 960k rows). Both parse into `ts`. `has_time` is false for plain dates and for `00:00:00`, which almost always means the time was not captured. A real article published exactly at midnight gets flagged as date only, which is rare enough to ignore.
+
+## Overview
+
+```{python}
+q("""
+    SELECT count(*)                    AS articles,
+           count(DISTINCT publication) AS publications,
+           min(ts)                     AS first,
+           max(ts)                     AS last,
+           count(*) FILTER (WHERE ts IS NULL) AS bad_dates
+    FROM atn
+""")
+```
+
+## Per publication quality
+
+One row per outlet: size, how often there is a real time stamp, how often the body is short or missing, and whether `section` is filled in.
+
+```{python}
+pubs = q("""
+    SELECT publication,
+           count(*)                                        AS n,
+           round(avg(has_time::INT), 3)                     AS share_with_time,
+           round(avg((n_chars < 300)::INT), 3)              AS share_short_body,
+           quantile_cont(n_chars, 0.5)::INT                 AS median_chars,
+           round(avg((section IS NOT NULL)::INT), 3)        AS share_with_section,
+           min(ts)::DATE                                    AS first,
+           max(ts)::DATE                                    AS last
+    FROM atn
+    GROUP BY publication
+    ORDER BY n DESC
+""")
+pubs
+```
+
+How to read it: an outlet is a good candidate for the control if it has many articles, a high `share_with_time` (so the 4pm cutoff can be applied), and a low `share_short_body` (so full text really exists).
+
+## Volume over time for the outlets we care about
+
+Raw monthly counts for the business and news outlets. Watch for gaps, sudden level shifts, and the rise toward the April 2020 scrape date.
+
+```{python}
+FOCUS = ["Reuters", "CNBC", "The New York Times", "Economist", "Business Insider"]
+
+monthly = q(f"""
+    SELECT date_trunc('month', ts) AS month, publication, count(*) AS n
+    FROM atn
+    WHERE publication IN ({", ".join(repr(p) for p in FOCUS)})
+    GROUP BY ALL
+""").pivot(index="month", columns="publication", values="n").sort_index()
+
+ax = monthly.plot(figsize=(10, 4), title="Articles per month")
+ax.set_ylabel("articles")
+ax.set_xlabel("")
+plt.show()
+```
+
+## Reuters sections
+
+Reuters is about a third of the dataset and has a `section` field, which may let us filter business and markets news without keywords.
+
+```{python}
+q("""
+    SELECT section, count(*) AS n, round(avg(has_time::INT), 3) AS share_with_time
+    FROM atn
+    WHERE publication = 'Reuters'
+    GROUP BY section
+    ORDER BY n DESC
+    LIMIT 25
+""")
+```
+
+## Peek at a few articles
+
+A quick look at what the text actually looks like (boilerplate, truncation, wire tags).
+
+```{python}
+sample = q("""
+    SELECT ts, section, title, left(article, 400) AS article_start, n_chars, url
+    FROM (SELECT * FROM atn WHERE publication = 'Reuters' AND section = 'Commodities')
+    USING SAMPLE 5 ROWS (reservoir, 4571)   -- sample after filtering, so it needs the subquery
+""")
+for _, r in sample.iterrows():
+    print(f"{r.ts}  [{r.section}]  {r.n_chars} chars\n{r.title}\n{r.article_start}...\n{r.url}\n")
+```
+
+# Quality control
+
+The overview showed what the dataset contains. This part decides **which rows we trust and how we date them**, and saves a clean metadata table for later notebooks.
+
+Findings that drive the checks below:
+
+| Issue | Evidence | Handling |
+|---|---|---|
+| Washington Post has no text | median body length 0 | not in the focus set |
+| April 2020 is a partial month | scraping stopped April 2 | keep data through 2020-03-31 only |
+| Reuters volume regimes | about 19k/month, drops to about 10k from mid 2018 to mid 2019, then a spike to 40k in March 2020 | measure gold attention as a share of each outlet's volume, never raw counts |
+| Business Insider starts mid 2019 | near zero before | exclude BI from anything that needs the full window |
+| Reuters story updates | about 110k rows repeat a title on the same day | one row per story per day |
+| Empty bodies | Reuters `PRECIOUS-` gold reports often have no body | keep for headline work, flag with `has_body` |
+| No time of day | Reuters, CNBC, Economist are date only | assign to the next trading day |
+| Date column vs URL date disagree | CNBC URL date is a day earlier 10% of the time, NYT a day later 15% | use the later of the two dates (safe against look ahead) |
+
+## QC 1: focus set and window
+
+```{python}
+FOCUS = ["Reuters", "CNBC", "The New York Times", "Economist", "Business Insider"]
+END_DATE = "2020-04-01"   # exclusive: drop the partial April 2020
+pub_list = ", ".join(repr(p) for p in FOCUS)
+
+# Materialize a slim table once: metadata only, no body text. Every QC step below
+# runs on this table, which keeps memory low. Body text is joined back by article_id
+# only where a cell needs it.
+con.sql(f"""
+    CREATE OR REPLACE TABLE atn_focus AS
+    SELECT article_id, publication, ts, has_time, title, n_chars, section, url
+    FROM atn
+    WHERE publication IN ({pub_list}) AND ts < DATE '{END_DATE}'
+""")
+
+qc_log = [("all rows with a publication", q("SELECT count(*) AS n FROM atn").n[0]),
+          ("focus outlets, through 2020-03-31", q("SELECT count(*) AS n FROM atn_focus").n[0])]
+pd.DataFrame(qc_log, columns=["step", "rows"])
+```
+
+## QC 2: volume regimes
+
+Flag months where an outlet's volume is far from its own typical level (below 60% or above 160% of a centered 12 month median). These are the dates where anything based on raw counts would shift for reasons unrelated to the news.
+
+```{python}
+m = monthly.loc[: "2020-03-31", FOCUS]
+ratio = m / m.rolling(12, min_periods=6, center=True).median()
+
+breaks = (ratio.stack().rename("ratio_to_median").reset_index()
+          .query("ratio_to_median < 0.6 or ratio_to_median > 1.6")
+          .merge(m.stack().rename("n").reset_index(), on=["month", "publication"]))
+breaks.sort_values(["publication", "month"])
+```
+
+```{python}
+ax = ratio.plot(figsize=(10, 4), title="Monthly volume relative to the outlet's own 12 month median")
+ax.axhspan(0.6, 1.6, color="grey", alpha=0.15)
+ax.set_ylabel("ratio")
+ax.set_xlabel("")
+plt.show()
+```
+
+## QC 3: duplicates and story updates
+
+A story key is the outlet, the normalized title (lowercase, no `UPDATE 2-` style prefixes, no punctuation) and the date. When several rows share a key, keep the one with the longest body.
+
+```{python}
+con.sql("""
+    CREATE OR REPLACE TABLE atn_keyed AS
+    WITH k AS (
+        SELECT *,
+               publication || '|' || ts::DATE || '|' || trim(regexp_replace(
+                   regexp_replace(lower(coalesce(title, '')),
+                                  '^((update|refile|corrected|rpt|correction)[ 0-9]*-)+', ''),
+                   '[^a-z0-9 ]', '', 'g'))                                    AS story_key,
+               regexp_matches(coalesce(url, ''), '/update-[0-9]+-')           AS is_update_url
+        FROM atn_focus
+    )
+    SELECT *,
+           row_number() OVER (PARTITION BY story_key ORDER BY n_chars DESC, article_id) > 1 AS is_dup
+    FROM k
+""")
+
+q("""
+    SELECT publication,
+           count(*)                                 AS n,
+           count(DISTINCT url)                      AS unique_url,
+           count(DISTINCT story_key)                AS unique_story,
+           round(avg(is_dup::INT), 3)               AS share_dup,
+           count(*) FILTER (WHERE is_update_url)    AS update_urls
+    FROM atn_keyed
+    GROUP BY publication
+    ORDER BY n DESC
+""")
+```
+
+Spot check: a few Reuters stories with several versions on one day.
+
+```{python}
+q("""
+    WITH multi AS (
+        SELECT story_key FROM atn_keyed
+        WHERE publication = 'Reuters'
+        GROUP BY story_key HAVING count(*) >= 3
+        LIMIT 3
+    )
+    SELECT story_key, title, n_chars, is_dup, url
+    FROM atn_keyed JOIN multi USING (story_key)
+    ORDER BY story_key, n_chars DESC
+""")
+```
+
+## QC 4: short and empty bodies
+
+```{python}
+q("""
+    SELECT publication,
+           count(*)                                    AS n,
+           round(avg((n_chars = 0)::INT), 3)           AS share_empty,
+           round(avg((n_chars BETWEEN 1 AND 299)::INT), 3) AS share_under_300,
+           round(avg((title LIKE 'PRECIOUS-%')::INT * (n_chars < 300)::INT), 4) AS share_short_precious
+    FROM atn_keyed
+    WHERE NOT is_dup
+    GROUP BY publication
+    ORDER BY n DESC
+""")
+```
+
+What do the short Reuters bodies look like? (Filter in a subquery first: DuckDB samples before `WHERE` otherwise.)
+
+```{python}
+short = q("""
+    WITH s AS (
+        SELECT * FROM (SELECT * FROM atn_keyed
+                       WHERE publication = 'Reuters' AND n_chars < 300 AND NOT is_dup)
+        USING SAMPLE 10 ROWS (reservoir, 4571)
+    )
+    SELECT s.ts::DATE AS day, s.section, s.title, s.n_chars, left(a.article, 200) AS article_start
+    FROM s JOIN atn a USING (article_id)
+""")
+short
+```
+
+Decision: keep short and empty rows for headline features, and add `has_body = n_chars >= 300` so full text work can skip them.
+
+## QC 5: dates and trading day assignment
+
+1. **URL date.** CNBC and NYT URLs contain `/YYYY/MM/DD/`. Where the URL date and the `date` column disagree, take the later one, so an article is never used before it could have been read.
+2. **Cutoff.** Articles with a time of day before 4pm count for that day. After 4pm, or with no time at all, they count for the next day.
+3. **Trading day.** Roll forward to the first GLD trading day on or after that date.
+
+The timestamp time zone is not documented. We treat times as New York time; the date only rule makes this matter only for NYT and Business Insider.
+
+```{python}
+from gold.paths import RAW
+
+con.sql(f"""
+    CREATE OR REPLACE TABLE trading_days AS
+    SELECT Date AS trade_date FROM read_csv('{(RAW / "GLD_daily_2015_2026.csv").as_posix()}')
+    ORDER BY trade_date
+""")
+
+con.sql("""
+    CREATE OR REPLACE TABLE atn_dated AS
+    WITH d AS (
+        SELECT *,
+               try_strptime(regexp_extract(coalesce(url, ''), '/(20[12][0-9]/[01][0-9]/[0-3][0-9])/', 1),
+                            '%Y/%m/%d')::DATE                       AS url_date
+        FROM atn_keyed
+    ), a AS (
+        SELECT *,
+               greatest(ts::DATE, coalesce(url_date, ts::DATE))    AS avail_date
+        FROM d
+    )
+    SELECT *,
+           CASE WHEN has_time AND hour(ts) < 16 AND avail_date = ts::DATE
+                THEN avail_date
+                ELSE avail_date + 1 END                            AS cut_date
+    FROM a
+""")
+
+con.sql("""
+    CREATE OR REPLACE TABLE atn_traded AS
+    SELECT a.*, t.trade_date
+    FROM atn_dated a
+    ASOF LEFT JOIN trading_days t ON t.trade_date >= a.cut_date
+""")
+
+q("""
+    SELECT publication,
+           round(avg((url_date IS NOT NULL)::INT), 3)                     AS share_url_date,
+           round(avg((url_date < ts::DATE)::INT), 3)                      AS url_earlier,
+           round(avg((url_date > ts::DATE)::INT), 3)                      AS url_later,
+           round(avg((abs(datediff('day', url_date, ts::DATE)) > 2)::INT), 4) AS off_by_3plus,
+           round(avg((cut_date = ts::DATE)::INT), 3)                      AS same_day_share,
+           round(avg(datediff('day', ts::DATE, trade_date)), 2)           AS avg_days_to_trade
+    FROM atn_traded
+    WHERE NOT is_dup
+    GROUP BY publication
+""")
+```
+
+Toy check of the rules: a CNBC article dated Friday with no time goes to Monday; an NYT article stamped Tuesday 10:15 with a matching URL date stays on Tuesday; the same NYT article at 17:30 goes to Wednesday.
+
+## QC 6: Reuters daily gold reports
+
+Reuters' precious metals market reports (`PRECIOUS-` titles) are the most regular gold series in the dataset. How many trading days have at least one?
+
+```{python}
+precious = q("""
+    SELECT year(trade_date) AS year,
+           count(*)                     AS reports,
+           count(DISTINCT trade_date)   AS days_with_report,
+           round(avg(has_body::INT), 2) AS share_with_body
+    FROM (SELECT *, n_chars >= 300 AS has_body FROM atn_traded)
+    WHERE publication = 'Reuters' AND title LIKE 'PRECIOUS-%' AND NOT is_dup
+    GROUP BY 1 ORDER BY 1
+""")
+days = q("SELECT year(trade_date) AS year, count(*) AS trading_days FROM trading_days "
+         "WHERE trade_date BETWEEN DATE '2016-01-01' AND DATE '2020-03-31' GROUP BY 1")
+precious = precious.merge(days, on="year")
+precious["coverage"] = (precious.days_with_report / precious.trading_days).round(2)
+precious
+```
+
+## QC 7: save the clean metadata table
+
+One row per kept article for the focus outlets: no body text (join back on `article_id` when needed), so the file stays small.
+
+```{python}
+from gold.paths import PROCESSED
+
+out = PROCESSED / "atn2_focus_meta.parquet"
+con.sql(f"""
+    COPY (
+        SELECT article_id, publication, ts, has_time, url_date, avail_date, trade_date,
+               title, section, url, n_chars, n_chars >= 300 AS has_body,
+               story_key, is_update_url
+        FROM atn_traded
+        WHERE NOT is_dup AND trade_date IS NOT NULL
+        ORDER BY trade_date, publication
+    ) TO '{out.as_posix()}' (FORMAT parquet)
+""")
+
+kept = q(f"SELECT count(*) AS n FROM read_parquet('{out.as_posix()}')").n[0]
+qc_log.append(("after dedup, with a trading day (saved)", kept))
+print(f"Saved {kept:,} rows to {out}")
+pd.DataFrame(qc_log, columns=["step", "rows"])
+```
