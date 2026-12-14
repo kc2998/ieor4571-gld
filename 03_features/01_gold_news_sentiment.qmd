@@ -21,7 +21,7 @@ Domain 1 of the plan (`00_docs/01_plan_market_state.md`) needs a daily gold news
 |---|---|---|
 | S1 | What do the labels look like? | Class balance, examples |
 | S2 | What will we score? | Gold headlines per year, style vs the labeled set |
-| S3 | Which scorer works best on gold headlines? | Macro F1 per scorer on the labeled test split |
+| S3 | Which scorer works best on gold headlines? | Raw FinBERT vs a gold head on FinBERT embeddings, macro F1 on the labeled test split |
 | S4 | Does it hold on our own headlines? | Accuracy on ~100 hand labeled 2016 to 2026 headlines |
 | S5 | Score all gold news | `01_data/processed/gold_news_scores.parquet` |
 
@@ -29,7 +29,10 @@ Domain 1 of the plan (`00_docs/01_plan_market_state.md`) needs a daily gold news
 
 | Step | Decision | Why |
 |---|---|---|
-| | | |
+| S3 | Merge "none" into neutral | FinBERT has three classes, and only 376 headlines are labeled neutral |
+| S3 | Score gold headlines with a logistic head on frozen FinBERT embeddings (C = 0.01 by 5 fold CV on train), not FinBERT's own label | Raw FinBERT reads macro tone ("weak jobs data" as negative) instead of the gold move; test macro F1 rises from 0.766 to 0.868 |
+| S3 | Keep sent = p_positive - p_negative as a continuous score alongside the head | AUC 0.952 for human positive vs negative headlines |
+| S3 | Standardize body scores separately from headline scores | Bodies average about -0.35 vs about -0.1 for gold headlines; correlation between the two is 0.415 |
 
 ## Setup
 
@@ -109,3 +112,89 @@ gold.groupby("period")["headline"].apply(lambda s: s.sample(5, random_state=2).t
 ```
 
 **Result:** 
+
+## S3: which scorer works best on gold headlines?
+
+FinBERT scores come from `03_features/finbert_score.py` (ProsusAI/finbert, run once on the Mac GPU). It writes, for the labeled headlines, all our headlines and all usable bodies, the class probabilities and a 768 dimension mean pooled embedding. We compare two scorers on the labeled set:
+
+* **Raw FinBERT**: its own positive / negative / neutral label.
+* **Gold head**: a logistic regression fit on the frozen FinBERT embeddings of the train split, so the classifier learns what is good or bad *for gold* rather than for the economy.
+
+FinBERT has no "none" class, so "none" (headline says nothing about price) is merged into neutral for both.
+
+```{python}
+# S3a: load FinBERT outputs for the labeled set and line them up with the labels by id
+# (id = split + row number within the split, as built in finbert_score.py)
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+FB = PROCESSED / "finbert"
+fb_lab = pd.read_parquet(FB / "labels_scores.parquet")
+fb_lab["row"] = np.arange(len(fb_lab))                       # row in labels_emb.npy
+E_lab = np.load(FB / "labels_emb.npy").astype(np.float32)
+labels["id"] = labels["split"] + "_" + labels.groupby("split").cumcount().astype(str).str.zfill(5)
+m = labels.merge(fb_lab, on="id", how="inner", validate="one_to_one")
+assert len(m) == len(labels) == len(E_lab)
+m["y"] = m["Price Sentiment"].replace({"none": "neutral"})
+print(f"{len(m):,} labeled headlines matched to FinBERT output")
+```
+
+**Result:** all 10,570 labeled headlines match one FinBERT row each.
+
+```{python}
+# S3b: raw FinBERT against the human labels, on all rows and on the test split.
+# Also the continuous score sent = p_positive - p_negative on rows humans called positive or negative.
+def scores(y, yhat):
+    return pd.Series({"accuracy": accuracy_score(y, yhat), "macro F1": f1_score(y, yhat, average="macro")}).round(3)
+
+print(pd.crosstab(m["y"], m["label"], rownames=["human"], colnames=["FinBERT"]).to_string(), "\n")
+pn = m[m["y"].isin(["positive", "negative"])]
+auc = (pn["sent"].rank().loc[pn["y"] == "positive"].sum() - (pn["y"] == "positive").sum() * ((pn["y"] == "positive").sum() + 1) / 2) \
+      / ((pn["y"] == "positive").sum() * (pn["y"] == "negative").sum())
+print(f"AUC of sent, positive vs negative headlines: {auc:.3f}\n")
+test = m["split"] == "test"
+pd.DataFrame({"all rows": scores(m["y"], m["label"]), "test split": scores(m.loc[test, "y"], m.loc[test, "label"])})
+```
+
+**Result:** raw FinBERT gets accuracy 0.777 and macro F1 0.75 on all rows (0.789 and 0.766 on the test split). Positive and negative are good (F1 about 0.80 and 0.82); neutral is weak (0.62). The continuous score separates human positive from negative headlines well (AUC 0.952). The errors have a pattern: "Gold hits one-week high on dollar weakness" and "gold up after weak us jobs data" are called negative, because FinBERT scores the tone of the macro news, not what it does to gold.
+
+```{python}
+# S3c: gold head. Logistic regression on standardized embeddings; C chosen by 5 fold CV on the
+# train split only, then scored once on the test split.
+X, y = E_lab[m["row"].to_numpy()], m["y"].to_numpy()
+tr, te = (m["split"] == "train").to_numpy(), test.to_numpy()
+pipe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=3000, class_weight="balanced"))
+gs = GridSearchCV(pipe, {"logisticregression__C": [0.003, 0.01, 0.03, 0.1]}, scoring="f1_macro",
+                  cv=StratifiedKFold(5, shuffle=True, random_state=0), n_jobs=-1).fit(X[tr], y[tr])
+print("CV macro F1 by C:", dict(zip(gs.cv_results_["param_logisticregression__C"], gs.cv_results_["mean_test_score"].round(3))))
+head_pred = gs.predict(X[te])
+print(pd.crosstab(pd.Series(y[te], name="human"), pd.Series(head_pred, name="head")).to_string(), "\n")
+pd.DataFrame({"raw FinBERT": scores(y[te], m.loc[test, "label"]), "gold head": scores(y[te], head_pred)})
+```
+
+**Result:** CV picks C = 0.01 (CV macro F1 0.851; the four values of C span 0.840 to 0.851, so the choice hardly matters). On the test split the head reaches accuracy 0.875 and macro F1 0.868, against 0.789 and 0.766 for raw FinBERT. Neutral improves the most (F1 0.82). The head is the scorer we keep.
+
+```{python}
+# S3d: first look at the scored corpus. Mean sent (raw FinBERT) by year for core gold and core Fed
+# headlines, and for all bodies; and how well headline and body agree on the same story.
+h = pd.read_parquet(FB / "headlines_scores.parquet").rename(columns={"id": "article_id", "sent": "sent_h"})
+b = pd.read_parquet(FB / "bodies_scores.parquet").rename(columns={"id": "article_id", "sent": "sent_b"})
+x = arts[["article_id", "trade_date", "gold_core", "fed_core"]].merge(h[["article_id", "sent_h"]], on="article_id") \
+        .merge(b[["article_id", "sent_b"]], on="article_id", how="left")
+x["year"] = x["trade_date"].dt.year
+by_year = pd.DataFrame({
+    "stories": x.groupby("year").size(),
+    "gold headlines": x[x["gold_core"]].groupby("year")["sent_h"].mean(),
+    "Fed headlines": x[x["fed_core"]].groupby("year")["sent_h"].mean(),
+    "all bodies": x.groupby("year")["sent_b"].mean(),
+}).round(3)
+both = x.dropna(subset=["sent_b"])
+print(f"headline vs body sent correlation: {both['sent_h'].corr(both['sent_b']):.3f}")
+by_year
+```
+
+**Result:** all 49,638 headlines and 36,083 bodies join to the article table. Gold headline tone moves with gold's year: lowest in 2022 (-0.19, a down year), highest in 2024 and 2025 (0.07 and 0.11, the big rally). Fed headlines are negative every year. Bodies are far more negative than headlines (about -0.3 to -0.46), and headline and body agree only moderately (correlation 0.415), so body scores need their own scale (standardize within period) and are not a drop in for headline scores.
