@@ -18,36 +18,28 @@ from gold.paths import PROCESSED
 FINBERT = PROCESSED / "finbert"
 
 
-def load_gold_articles(history: bool = False) -> pd.DataFrame:
-    """Gold articles: 2006-2015 history file (only with history=True; off by default, see 09_top_detection.md) + All the News (2016 to 2020-04-01)
-    + scraped set (from 2020-04-02)."""
+def load_gold_articles() -> pd.DataFrame:
+    """Gold articles 2016-2026: All the News (to 2020-04-01) + scraped set (from 2020-04-02)."""
     cols = ["article_id", "trade_date", "publication", "title", "gold_broad"]
     atn = pd.read_parquet(PROCESSED / "atn_articles.parquet", columns=cols)
     new = pd.read_parquet(PROCESSED / "news_2020_2026_articles.parquet", columns=cols)
     A = pd.concat([atn, new], ignore_index=True); A["td"] = pd.to_datetime(A.trade_date)
     A = A[~(A.article_id.isin(atn.article_id) & (A.td >= "2020-04-02"))]
-    hist_file = PROCESSED / "news_2006_2015_articles.parquet"
-    if history and hist_file.exists():
-        H = pd.read_parquet(hist_file, columns=cols); H["td"] = pd.to_datetime(H.trade_date)
-        A = pd.concat([H[H.td < A.td.min()], A], ignore_index=True)
     return A[A.gold_broad].copy()
 
 
 def _headline_embeddings() -> tuple[np.ndarray, np.ndarray]:
-    """FinBERT headline embeddings and their ids: 2016+ file plus the 2006-2015 file when it has been scored."""
-    E = [np.load(FINBERT / "headlines_emb.npy").astype(np.float32)]
-    ids = [pd.read_parquet(FINBERT / "headlines_scores.parquet", columns=["id"]).id.values]
-    if (FINBERT / "headlines_hist_emb.npy").exists():
-        E.append(np.load(FINBERT / "headlines_hist_emb.npy").astype(np.float32))
-        ids.append(pd.read_parquet(FINBERT / "headlines_hist_scores.parquet", columns=["id"]).id.values)
-    return np.vstack(E), np.concatenate(ids)
+    """FinBERT headline embeddings (float32) and their article ids, same row order."""
+    E = np.load(FINBERT / "headlines_emb.npy").astype(np.float32)
+    ids = pd.read_parquet(FINBERT / "headlines_scores.parquet", columns=["id"]).id.values
+    return E, ids
 
 
-def weekly_headline_embeddings(min_articles: int = 3, history: bool = False) -> pd.DataFrame:
+def weekly_headline_embeddings(min_articles: int = 3) -> pd.DataFrame:
     """Mean FinBERT headline embedding per Friday week, for weeks with at least `min_articles` gold articles."""
     E, ids = _headline_embeddings()
     pos = pd.Series(np.arange(len(ids)), index=ids)
-    A = load_gold_articles(history); A = A[A.article_id.isin(pos.index)].copy(); A["row"] = pos.loc[A.article_id].values
+    A = load_gold_articles(); A = A[A.article_id.isin(pos.index)].copy(); A["row"] = pos.loc[A.article_id].values
     A["wk"] = A.td.dt.to_period("W-FRI").dt.end_time.dt.normalize()
     g = A.groupby("wk"); n = g.size()
     M = np.vstack([E[r].mean(0) for _, r in g.row])

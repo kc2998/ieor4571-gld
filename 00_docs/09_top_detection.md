@@ -86,7 +86,7 @@ All scored on the same task (lead weeks vs all other candidate weeks, 2016-2026,
 
 Where news helps most: the **pooled** news head rank-averaged with the **blow-off** price model raises blow-off detection from PR-AUC 0.30 to 0.35 and hits from 44% to 64% (2016-2026). Rally tops gain little; bear-market bounce tops (4 since 2016) are not learnable.
 
-Next step: `04_models/top_detection/finetune_news.py` fine-tunes FinBERT itself on the lead contrast, fold by fold on the Mac GPU, and compares it with the frozen head on identical folds.
+Tried and dropped: fine-tuning FinBERT on the lead contrast (top 4 layers, fold by fold) scored PR-AUC 0.241 against 0.288 for the frozen head on the same folds, and added nothing in the rank average (0.339 vs 0.340).
 
 ## Custom news representations (Dec 7): built from the math up
 
@@ -106,7 +106,7 @@ Same task and CV. None beat the frozen weekly headline head (0.268), but they ex
 What this shows:
 - About two thirds of the news edge over the base rate is the news describing the rally. With price moves removed, PR-AUC falls from 0.27 to 0.18; the base rate is 0.12.
 - The pre-top vocabulary is an outside shock plus a safe-haven rush (brexit, pandemic, virus, stimulus, Greenland, record, safety, rush, fears, first time). Rallies that continue are routine macro (data, Fed, jobs data, inflation data, ECB). Learned models memorize the event names, which do not repeat.
-- The binding constraint is sample size (54 lead weeks, 32 tops since 2016), not the method. The most direct lever is more history: Reuters gold coverage before 2016 (see `01_data/collect_reuters_archive.py`) would roughly double the tops available to the news models.
+- The binding constraint is sample size (54 lead weeks, 32 tops since 2016), not the method. More history was tried: hand-labelled gold headlines for 2006 to 2015 (about 8 a week) gave no top signal (PR-AUC 0.16 vs a 0.165 base rate), so news stays 2016 onward.
 
 ## A purpose-built news framework (Dec 7): design, math and result
 
@@ -126,7 +126,7 @@ What the framework established:
 - News before small pullbacks is not the news before tops, so dense price labels dilute the contrast.
 - Nonlinear analogs do worse than a single linear direction on this representation; the weekly mean FinBERT headline embedding is the ceiling, not the head on top of it.
 - Price plus news plateaus at PR-AUC 0.33 (2.7 times the base rate) whatever the fusion. The current rank average stays in the code; the joint model is within its noise.
-- What can move the ceiling: more labelled history (Reuters gold coverage 2006-2015 would roughly double the tops), new information that is not a description of price (positioning, ETF flows), or a text encoder trained on this contrast (`finetune_news.py`).
+- What can move the ceiling: more labelled history (Reuters gold coverage 2006-2015 would roughly double the tops), new information that is not a description of price (positioning, ETF flows). Fine-tuning the text encoder on this contrast did not help (0.241 vs 0.288 for the frozen head).
 
 ## Strategy (walk-forward: each year's model sees only tops known 13 weeks before the year starts)
 

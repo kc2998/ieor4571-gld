@@ -5,7 +5,6 @@ sent = P(positive) - P(negative), and an embedding (the mean of FinBERT's last l
 
   labels     the hand labeled gold headlines (Sinha and Khandait), to check FinBERT on gold news
   headlines  every story in gold.features.news.load_articles() (wire tags such as PRECIOUS- removed)
-  headlines_hist  the 2006 to 2015 stories of news_2006_2015_articles.parquet, same treatment
   bodies     every story with a usable body (first 512 tokens of article_clean)
 
 Outputs in 01_data/processed/finbert/: <kind>_scores.parquet (one row per text) and
@@ -25,7 +24,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from gold.features.news import HIST_FILE, load_articles
+from gold.features.news import load_articles
 from gold.paths import PROCESSED, RAW_NEWS
 
 MODEL = os.environ.get("FINBERT_MODEL", "ProsusAI/finbert")
@@ -118,10 +117,6 @@ def main() -> None:
     head = arts["title"].fillna("").str.replace(TAG_RE, "", regex=True).str.strip()
     keep = head.str.len() > 0
     run_kind("headlines", arts.loc[keep, "article_id"], head[keep], encode, labels, max_len=64, batch=64)
-    if HIST_FILE.exists():   # 2006 to 2015 headlines (collect_news_history.py), kept apart so the 2016+ chunks stay valid
-        h = pd.read_parquet(HIST_FILE, columns=["article_id", "title"])
-        ht = h["title"].fillna("").str.replace(TAG_RE, "", regex=True).str.strip()
-        run_kind("headlines_hist", h.loc[ht.str.len() > 0, "article_id"], ht[ht.str.len() > 0], encode, labels, max_len=64, batch=64)
     body = arts[arts["body_usable"].fillna(False).astype(bool)]
     run_kind("bodies", body["article_id"], body["article_clean"].str[:3000], encode, labels, max_len=512, batch=16)
     print("done", flush=True)

@@ -156,7 +156,7 @@ for ym in (OVERLAP_MONTH, RECENT_MONTH):
         else:
             cnbc_rows += items
 cnbc = pd.DataFrame(cnbc_rows, columns=["url", "title", "sitemap_day", "url_date", "subsite"])
-assert len(cnbc), "no CNBC articles read: run 01_data/probe_news_sources.py to see what the site returns"
+assert len(cnbc), "no CNBC articles read: check what the CNBC sitemap page returns"
 cnbc = cnbc.drop_duplicates("url")
 cnbc["month"] = pd.to_datetime(cnbc["url_date"]).dt.strftime("%Y-%m")
 pilot_months = [f"{y}-{m:02d}" for y, m in (OVERLAP_MONTH, RECENT_MONTH)]
@@ -227,4 +227,4 @@ Decision rule: a route is good enough for 2020 to today if, in June 2019, it fin
 | Reuters archive sitemaps (`reuters.com/service/archive-sitemap/YYYY-MM-DD.xml`) | to be measured | ends 2023-10-31 | Yes for Apr 2020 to Oct 2023: one sitemap per day, none missing |
 | Kitco off-the-wire sitemap (Kitco reposts Reuters) | n/a (starts Jan 2023) | report on 80% to 95% of weekdays from 2024 Q4 | Yes from Nov 2023; weak in 2023 Q3 to 2024 Q3 (0% to 58%) |
 
-Sitemap findings come from `probe_sitemaps_2.py` (2026-11-19). Reuters' main sitemap index refuses scripted requests (401); its archive sitemap does not. Plan for 2020 to today: Reuters archive sitemaps to Oct 2023, Kitco reposts after, Wayback copies of Reuters pages for the weak months, CNBC sitemaps for Fed news. Overlap checks: June 2019 (Reuters archive vs the dataset) and 2023 Q1 (Kitco vs Reuters).
+Sitemap findings come from one-off probes run on 2026-11-19 (scripts since removed; see git history). Reuters' main sitemap index refuses scripted requests (401); its archive sitemap does not. Plan for 2020 to today: Reuters archive sitemaps to Oct 2023, Kitco reposts after, Wayback copies of Reuters pages for the weak months, CNBC sitemaps for Fed news. Overlap checks: June 2019 (Reuters archive vs the dataset) and 2023 Q1 (Kitco vs Reuters).
