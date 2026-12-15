@@ -106,7 +106,7 @@ Same task and CV. None beat the frozen weekly headline head (0.268), but they ex
 What this shows:
 - About two thirds of the news edge over the base rate is the news describing the rally. With price moves removed, PR-AUC falls from 0.27 to 0.18; the base rate is 0.12.
 - The pre-top vocabulary is an outside shock plus a safe-haven rush (brexit, pandemic, virus, stimulus, Greenland, record, safety, rush, fears, first time). Rallies that continue are routine macro (data, Fed, jobs data, inflation data, ECB). Learned models memorize the event names, which do not repeat.
-- The binding constraint is sample size (54 lead weeks, 32 tops since 2016), not the method. More history was tried: hand-labelled gold headlines for 2006 to 2015 (about 8 a week) gave no top signal (PR-AUC 0.16 vs a 0.165 base rate), so news stays 2016 onward.
+- The binding constraint is sample size (54 lead weeks, 32 tops since 2016), not the method. More history: `01_data/collect_news_history.py` adds 2006 to 2015 (Reuters daily gold reports from the Wayback Machine plus hand-labelled gold headlines). The labelled headlines alone (about 8 a week) gave no top signal (PR-AUC 0.16 vs a 0.165 base rate); the Reuters reports are still to be tested.
 
 ## A purpose-built news framework (Dec 7): design, math and result
 
