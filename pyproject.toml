@@ -43,6 +43,11 @@ news = [
     "requests>=2.32",
     "trafilatura>=2.0",
 ]
+# FinBERT sentiment and embeddings (03_features/finbert_score.py): uv sync --group news --group nlp
+nlp = [
+    "torch>=2.3",
+    "transformers>=4.44",
+]
 
 [build-system]
 requires = ["uv_build>=0.8,<0.13"]
@@ -55,7 +60,7 @@ module-name = "gold"
 module-root = "src"
 
 [tool.uv]
-default-groups = ["dev"]
+default-groups = "all"   # plain `uv sync` installs dev, ml, news and nlp
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

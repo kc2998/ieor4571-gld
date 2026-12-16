@@ -1,0 +1,421 @@
+---
+title: "A weekly news factor model for gold"
+subtitle: "Compress gold and macro news into factors, explain GLD's weekly moves, then test forecasts, with blocked cross validation"
+date: 2026-12-03
+execute:
+  warning: false
+---
+
+## Purpose
+
+This is an APT style factor model built from news. Each week's text in four domains (gold, Fed, US data, other macro) is compressed into a few factors, and GLD's weekly return is regressed on them:
+
+$$r_{\text{GLD, week}} = \gamma_1 \text{GoldNews} + \gamma_2 \text{FedNews} + \gamma_3 \text{DataNews} + \gamma_4 \text{MacroNews} + \varepsilon$$
+
+Two uses are tested: **explaining** the week's move (same week) and **forecasting** the next week or the next 4 weeks.
+
+*Example:* in a week where gold rose 2%, the explanatory model might attribute +1.5% to gold news (stories reporting the rally and its causes) and little to Fed text. The forecasting question asks whether that week's text tells us anything about the *following* week.
+
+**Cross validation.** Instead of one fixed test period, the 567 weeks are cut into contiguous 8 week blocks, and the blocks are randomly dealt into 5 folds. Every fold therefore mixes calm years, hiking cycles, COVID and the 2025 rally. Two weeks on each side of every test block are dropped from training (four weeks for 4 week targets) so neighbouring weeks cannot leak. The whole procedure is repeated with 3 to 5 random seeds and scores are averaged. The settings of each model (number of components, penalties) are chosen inside each training set with the same blocked scheme.
+
+Runtime: W3 about 4 minutes, W4 about 3, W6 about 12. Their results are cached in `01_data/processed/factor_model/`; delete that folder to recompute.
+
+## Variable names
+
+| Name | Meaning |
+|---|---|
+| `weeks` | Week label: the Saturday that starts each Saturday to Friday week (pandas `W-FRI`), so each week holds the trading days whose `trade_date` falls Monday to Friday |
+| `XT` | Text block: the week's mean FinBERT headline embedding for each domain (768 numbers each), columns `gold_*`, `fed_*`, `data_*`, `macro_*`. Embeddings are demeaned within (publication, period) first, so 0 means a typical week for that outlet |
+| `XN` | Named block: weekly means of the 21 z scored daily features of `04_news_conditions.qmd` (tones, driver attention `att_*`, story counts `n_*`) |
+| `XTN` | `XT` and `XN` side by side |
+| `XM` | Market factors over the same window as `y_exp`: changes in the 10 year TIPS yield (`d_tips`), 2 year yield (`d_ust2`), breakeven (`d_bei`), VIX (`d_vix`); dollar (`r_dxy`) and S&P 500 (`r_spx`) returns |
+| `y_exp` | Explain target: sum of the week's `r_desc`, i.e. the GLD moves the week's news describes (bp) |
+| `y_next` | GLD return from the week's last close to the next week's last close (bp; tradable) |
+| `y_next_vs` | `y_next` divided by weekly volatility (20 day daily vol x sqrt 5) known at the week's end |
+| `y_next_abs` | Size of next week's move, \|`y_next`\| |
+| `y_next4`, `y_next4_vs` | Same over the next 4 weeks |
+| `y_prev`, `vol20`, `vix` | Controls known at the week's end: this week's own return, recent volatility, VIX level |
+| `R2_%`, `R2_sd` | Out of sample R2 against predicting the training mean, averaged over seeds, and its spread across seeds |
+| `IC`, `hit` | Correlation of prediction and outcome; share of weeks on the right side of the training mean |
+
+**Models**
+
+| Name | Steps | Kind |
+|---|---|---|
+| `pca_ols` | Standardize each domain, keep its top k principal components (k chosen from 1, 2, 3, 5), regress on all of them | Unsupervised factors (APT statistical factors) |
+| `pls_ols` | Same with k PLS components per domain (k from 1, 2, 3), fit against the target | Supervised factors |
+| `ridge` | Ridge regression on all 3,072 embedding numbers | Shrinkage, no explicit factors |
+| `pca_mlp` | 5 PCs per domain into a neural network with one hidden layer of 16 units | Nonlinear |
+| `named_ridge` | Ridge on the 21 named features | Hand built factors |
+| `combo` | 5 PCs per domain plus the 21 named features, one ridge | Both |
+| `ols` | Plain regression; used for the market and control baselines | Baseline |
+
+## Roadmap
+
+| Step | Question | Output |
+|---|---|---|
+| W1 | Weekly panel | `XT`, `XN`, `XM`, targets |
+| W2 | Cross validation engine | `blocked_folds`, `model`, `run_cv` |
+| W3 | How much of the week's move does text explain? | text alone, markets alone, text beyond markets |
+| W4 | Which domains, and does tuning help? | one domain at a time, more components, combined |
+| W5 | Does macro text explain the macro factors themselves? | text vs weekly yield, dollar, S&P, VIX moves |
+| W6 | Does this week's text forecast next week? | return, vol scaled return, size of move |
+| W7 | Do the four attention features forecast 4 weeks? | blocked CV, IC by year |
+| W8 | Strict check on 2025 to 2026 | fit on 2016 to Nov 2024 only |
+
+## Decision log
+
+| Step | Decision | Why |
+|---|---|---|
+| W1 | Weekly, not daily | Averages away day to day noise and gives about 25 stories per domain per week |
+| W1 | Explain target = moves the news describes (`r_desc` summed), forecast target = from the week's last close | Keeps "describe" and "tradable" apart, as in the daily notebooks |
+| W2 | Blocked 5 fold CV, 8 week blocks dealt at random, 2 week embargo (4 for 4 week targets), 3 to 5 seeds | Requested: every fold sees all kinds of markets; blocks and embargo stop leakage between neighbouring weeks |
+| W2 | Text reduction (PCA, PLS) fit inside each training set; settings tuned by an inner blocked CV | No information from test weeks reaches the factors |
+| W3 | "Beyond markets" = text on the residual of a market regression fit in the same training set | What text adds to prices, without look ahead |
+| W7 | Test only the four attention features pre-specified in `04_news_conditions.qmd` C6 | Avoids a new search; but they were chosen on 2016 to 2024, so W8 is the fair test |
+| W8 | Strict split: fit on weeks before Dec 2024, test 2025 to 2026 | The only weeks not used to choose the features |
+
+## Setup
+
+```{python}
+# Setup: libraries, paths, cache
+import time
+import warnings
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.compose import ColumnTransformer
+from sklearn.cross_decomposition import PLSRegression
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.model_selection import GridSearchCV
+from sklearn.neural_network import MLPRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from gold.features.news import load_articles
+from gold.paths import PROCESSED, RAW
+
+warnings.filterwarnings("ignore")
+FB = PROCESSED / "finbert"
+CACHE = PROCESSED / "factor_model"
+CACHE.mkdir(exist_ok=True)
+```
+
+## W1: weekly panel
+
+*Example:* the week labeled 2021-03-06 (a Saturday) holds trading days 8 to 12 March. Its gold text is the average embedding of the roughly 18 gold headlines with those trade dates; `y_exp` is the sum of the moves those stories describe (closes of 4 to 11 March); `y_next` runs from the 12 March close to the 19 March close.
+
+```{python}
+# W1a: daily inputs. Named z features come from 04_news_conditions.qmd (news_conditions_daily.parquet).
+daily = pd.read_parquet(PROCESSED / "news_conditions_daily.parquet")
+days = daily.index
+gld = pd.read_csv(RAW / "GLD_daily_2015_2026.csv", parse_dates=["Date"]).set_index("Date")
+gld["r"] = np.log(gld["Close"]).diff()
+r_desc = gld["r"].shift(1).reindex(days)
+mc = pd.read_csv(RAW / "market_controls.csv", parse_dates=["date"]).set_index("date")
+M = mc.reindex(mc.index.union(gld.index)).ffill(limit=3).reindex(gld.index)
+CC = pd.DataFrame({"d_tips": M.tips10.diff(), "d_ust2": M.ust2.diff(), "d_bei": M.bei10.diff(), "r_dxy": np.log(M.dxy).diff(),
+                   "r_spx": np.log(M.spx).diff(), "d_vix": M.vix.diff(), "vix": M.vix}).shift(1).reindex(days)
+a = load_articles(columns=["article_id", "publication", "trade_date", "gold_core", "fed_core", "data_core", "macro_mention"])
+hs = pd.read_parquet(FB / "headlines_scores.parquet"); He = np.load(FB / "headlines_emb.npy")
+h_idx = pd.Series(np.arange(len(hs)), index=hs["id"])
+wk = pd.Series(days.to_period("W-FRI").start_time, index=days)
+weeks = pd.Index(sorted(wk.unique()))
+print(f"{len(days):,} trading days -> {len(weeks)} weeks, {weeks.min():%Y-%m-%d} to {weeks.max():%Y-%m-%d}")
+```
+
+**Result:** 2,731 trading days from 2016-01-04 make 567 weeks, labeled 2016-01-02 to 2026-11-07.
+
+```{python}
+# W1b: text block per domain (demeaned embeddings, weekly mean), named block, targets, market factors
+DOM = {"gold": a.gold_core, "fed": a.fed_core, "data": a.data_core, "macro": a.macro_mention & ~a.gold_core}
+WE = {}
+for d, mask in DOM.items():
+    rows = a[mask & a.trade_date.isin(days)]
+    X = He[h_idx.reindex(rows["article_id"]).to_numpy()].astype(np.float32)
+    grp = (rows["publication"] + "|" + rows["period"]).to_numpy()
+    for gname in np.unique(grp):
+        X[grp == gname] -= X[grp == gname].mean(0)
+    e = pd.DataFrame(X); e["wk"] = wk.reindex(rows["trade_date"]).to_numpy()
+    WE[d] = e.groupby("wk").mean().reindex(weeks)
+    n = rows.groupby(wk.reindex(rows["trade_date"]).to_numpy()).size()
+    print(f"{d:6s} weeks with text {int(WE[d].notna().all(axis=1).sum())} of {len(weeks)}, median stories per week {int(n.median())}")
+DOMS = list(DOM)
+XT = pd.concat([WE[d].add_prefix(f"{d}_") for d in DOMS], axis=1).fillna(0.0)
+XT.columns = XT.columns.astype(str)
+COLS = {d: [c for c in XT.columns if c.startswith(d + "_")] for d in DOMS}
+NAMED = ["gold_tone", "gold_body", "fed_head", "fed_body", "data_body", "macro_head", "macro_body",
+         "att_fed", "att_dollar", "att_geo", "att_trade", "att_inflation", "att_disease", "att_safe_haven", "att_equities",
+         "att_data", "att_physical", "n_gold", "n_fed", "n_data", "n_macro"]
+XN = daily[["z_" + c for c in NAMED]].set_axis(NAMED, axis=1).groupby(wk).mean().reindex(weeks).fillna(0.0)
+XTN = pd.concat([XT, XN], axis=1)
+W = pd.DataFrame(index=weeks)
+W["y_exp"] = r_desc.groupby(wk).sum(min_count=1).reindex(weeks) * 1e4
+lastday = pd.Series(days, index=days).groupby(wk).max().reindex(weeks)
+lc = pd.Series(np.log(gld["Close"]).reindex(lastday.to_numpy()).to_numpy(), index=weeks)
+W["y_next"] = (lc.shift(-1) - lc) * 1e4
+W["y_next4"] = (lc.shift(-4) - lc) * 1e4
+W["vol20"] = gld["r"].rolling(20).std().reindex(lastday.to_numpy()).to_numpy() * 1e4 * np.sqrt(5)
+W["y_next_vs"] = W.y_next / W.vol20
+W["y_next4_vs"] = W.y_next4 / (W.vol20 * 2)
+W["y_next_abs"] = W.y_next.abs()
+W["y_prev"] = W.y_next.shift(1)
+XM = CC[["d_tips", "d_ust2", "d_bei", "r_dxy", "r_spx", "d_vix"]].groupby(wk).sum(min_count=1).reindex(weeks)
+VIX = CC[["vix"]].groupby(wk).last().reindex(weeks)
+W[["y_exp", "y_next", "y_next_vs", "y_next_abs", "y_next4"]].describe().loc[["count", "mean", "std"]].round(1)
+```
+
+**Result:** gold text exists in 566 of 567 weeks (median 18 stories), Fed in 567 (21), US data in 536 (8), other macro in 566 (16). A typical week moves GLD by about 2.2% (standard deviation of `y_next` 215 bp).
+
+## W2: cross validation engine
+
+*Example:* with seed 0, weeks 1 to 8 might land in fold 3, weeks 9 to 16 in fold 0, and so on. When fold 3 is the test set, weeks 1 to 8 are predicted by a model trained on every other fold, minus weeks 9 and 10 (the 2 week embargo after the block).
+
+```{python}
+# W2: blocked folds, inner CV for settings, the model menu, and the CV loops (plain and "beyond a baseline")
+def blocked_folds(n, k=5, block=8, embargo=2, seed=0):
+    rng = np.random.default_rng(seed)
+    fold = np.repeat(rng.permutation(np.arange(int(np.ceil(n / block))) % k), block)[:n]
+    out = []
+    for f in range(k):
+        te = np.where(fold == f)[0]
+        near = np.zeros(n, bool)
+        for e in range(-embargo, embargo + 1):
+            near[np.clip(te + e, 0, n - 1)] = True
+        out.append((np.where(~near)[0], te))
+    return out
+
+class InnerCV:
+    """Blocked 3 fold CV over the training rows, for choosing settings."""
+    def split(self, X, y=None, groups=None): return blocked_folds(len(X), 3, 8, 1, 0)
+    def get_n_splits(self, X=None, y=None, groups=None): return 3
+
+class PLSFeat(BaseEstimator, TransformerMixin):
+    """PLS scores as features (sklearn's PLSRegression returns a tuple from fit_transform)."""
+    def __init__(self, n_components=2): self.n_components = n_components
+    def fit(self, X, y): self.p_ = PLSRegression(self.n_components, scale=False).fit(X, y); return self
+    def transform(self, X): return self.p_.transform(X)
+
+def per_domain(step):
+    return ColumnTransformer([(d, make_pipeline(StandardScaler(), clone(step)), COLS[d]) for d in DOMS])
+
+def tie(param, vals):          # the same number of components in every domain
+    return [{f"columntransformer__{d}__{param}": [v] for d in DOMS} for v in vals]
+
+def model(name):
+    ic = InnerCV()
+    if name == "pca_ols":
+        return GridSearchCV(make_pipeline(per_domain(PCA(1)), LinearRegression()), tie("pca__n_components", [1, 2, 3, 5]), cv=ic, scoring="r2")
+    if name == "pls_ols":
+        return GridSearchCV(make_pipeline(per_domain(PLSFeat(1)), LinearRegression()), tie("plsfeat__n_components", [1, 2, 3]), cv=ic, scoring="r2")
+    if name == "pca_ols_k20":
+        return GridSearchCV(make_pipeline(per_domain(PCA(1)), Ridge(alpha=1.0)), tie("pca__n_components", [3, 5, 10, 20]), cv=ic, scoring="r2")
+    if name == "ridge":
+        return GridSearchCV(make_pipeline(StandardScaler(), Ridge()), {"ridge__alpha": [1e3, 1e4, 3e4, 1e5, 3e5]}, cv=ic, scoring="r2")
+    if name == "pca_mlp":
+        return GridSearchCV(make_pipeline(per_domain(PCA(5)), MLPRegressor(hidden_layer_sizes=(16,), max_iter=2000, early_stopping=True, random_state=0)),
+                            {"mlpregressor__alpha": [1.0, 10.0, 30.0]}, cv=ic, scoring="r2")
+    if name == "named_ridge":
+        return GridSearchCV(make_pipeline(StandardScaler(), Ridge()), {"ridge__alpha": [1, 10, 100, 1000]}, cv=ic, scoring="r2")
+    if name == "combo":
+        ct = ColumnTransformer([(d, make_pipeline(StandardScaler(), PCA(5)), COLS[d]) for d in DOMS] + [("named", StandardScaler(), NAMED)])
+        return GridSearchCV(make_pipeline(ct, Ridge()), {"ridge__alpha": [1, 10, 100, 1000]}, cv=ic, scoring="r2")
+    if name == "ols":
+        return make_pipeline(StandardScaler(), LinearRegression())
+
+def run_cv(name, X, y, base=None, seeds=(0, 1, 2), embargo=2):
+    """Blocked CV scores. base = baseline columns: the text model then fits the residual of a baseline OLS fit in each training set."""
+    ok = y.notna().to_numpy() & X.notna().all(axis=1).to_numpy()
+    if base is not None:
+        ok &= base.notna().all(axis=1).to_numpy()
+    Xo, yo = X[ok].reset_index(drop=True), y[ok].reset_index(drop=True)
+    Bo = base[ok].reset_index(drop=True) if base is not None else None
+    res = []
+    for sd in seeds:
+        P, Y, MU = (np.full(len(yo), np.nan) for _ in range(3))
+        for tr, te in blocked_folds(len(yo), 5, 8, embargo, sd):
+            ytr, yte = yo.iloc[tr], yo.iloc[te]
+            if Bo is not None:
+                b = LinearRegression().fit(Bo.iloc[tr], ytr)
+                ytr, yte = ytr - b.predict(Bo.iloc[tr]), yte - b.predict(Bo.iloc[te])
+            m = model(name).fit(Xo.iloc[tr], ytr)
+            P[te], Y[te], MU[te] = np.ravel(m.predict(Xo.iloc[te])), yte, ytr.mean()
+        res.append({"R2_%": 100 * (1 - ((Y - P) ** 2).sum() / ((Y - MU) ** 2).sum()), "IC": np.corrcoef(Y, P)[0, 1],
+                    "hit": (np.sign(P - MU) == np.sign(Y - MU)).mean()})
+    S = pd.DataFrame(res)
+    return {"R2_%": S["R2_%"].mean(), "R2_sd": S["R2_%"].std(), "IC": S["IC"].mean(), "hit": S["hit"].mean(), "n": len(yo)}
+
+run_cv("ols", XM, W.y_exp)
+```
+
+**Result:** the six market factors explain 28.7% of the week's described gold move out of sample (spread across seeds 1.1 points; IC 0.54; right side on 69% of weeks). This is the bar for text.
+
+## W3: how much of the week's move does text explain?
+
+*Example:* "text alone, ridge, R2 17%" means a model that never saw those weeks, reading only that week's headlines, accounts for 17% of the variation in gold's weekly move. "Beyond markets" asks the same of the part markets leave unexplained.
+
+```{python}
+# W3: text alone, and text beyond markets (cached, about 4 minutes)
+f = CACHE / "w3_explain.pkl"
+if f.exists():
+    W3 = pd.read_pickle(f)
+else:
+    rows = [{"test": "markets", "model": "ols", **run_cv("ols", XM, W.y_exp)}]
+    for nm in ["pca_ols", "pls_ols", "ridge", "pca_mlp"]:
+        rows.append({"test": "text alone", "model": nm, **run_cv(nm, XT, W.y_exp)})
+    rows.append({"test": "text alone", "model": "named_ridge", **run_cv("named_ridge", XN, W.y_exp)})
+    for nm in ["pca_ols", "pls_ols", "ridge", "pca_mlp"]:
+        rows.append({"test": "beyond markets", "model": nm, **run_cv(nm, XT, W.y_exp, base=XM)})
+    rows.append({"test": "beyond markets", "model": "named_ridge", **run_cv("named_ridge", XN, W.y_exp, base=XM)})
+    W3 = pd.DataFrame(rows); W3.to_pickle(f)
+W3.round(3)
+```
+
+**Result:**
+
+| Model | Text alone R2 | Beyond markets R2 |
+|---|---|---|
+| Named features (ridge) | 27.2% | 15.7% |
+| Ridge on embeddings | 17.0% | 10.0% |
+| PCA factors per domain | 12.6% | 7.7% |
+| PLS factors per domain | 12.6% | 4.2% |
+| PCA factors into neural net | 9.3% | 6.7% |
+
+Text explains gold's week nearly as well as markets do (28.7%), and a substantial part of what markets miss. The hand built named features beat every learned representation. Supervised PLS factors do no better than unsupervised PCA factors and generalise worse beyond markets; the neural network is the least stable (spread across seeds 4.2 points).
+
+## W4: which domains, and does tuning help?
+
+*Example:* "fed alone, R2 -0.3%" means a model reading only Fed headlines explains nothing of gold's week out of sample, even if Fed news matters for gold through yields.
+
+```{python}
+# W4: one domain at a time, named features without gold tone, more components, named + PCA combined (cached, about 3 minutes)
+f = CACHE / "w4_tune.pkl"
+if f.exists():
+    W4 = pd.read_pickle(f)
+else:
+    rows = [{"test": "domain alone (ridge)", "model": d, **run_cv("ridge", XT[COLS[d]], W.y_exp)} for d in DOMS]
+    ND = {"gold": ["gold_tone", "gold_body", "n_gold"] + [c for c in NAMED if c.startswith("att_")],
+          "fed": ["fed_head", "fed_body", "n_fed"], "data": ["data_body", "n_data"], "macro": ["macro_head", "macro_body", "n_macro"]}
+    rows += [{"test": "domain alone (named)", "model": d, **run_cv("named_ridge", XN[cs], W.y_exp)} for d, cs in ND.items()]
+    rows.append({"test": "named without gold tone", "model": "named_ridge", **run_cv("named_ridge", XN.drop(columns=["gold_tone", "gold_body"]), W.y_exp)})
+    rows.append({"test": "more components", "model": "pca_ols_k20", **run_cv("pca_ols_k20", XT, W.y_exp)})
+    rows.append({"test": "combined", "model": "combo", **run_cv("combo", XTN, W.y_exp)})
+    rows.append({"test": "combined beyond markets", "model": "combo", **run_cv("combo", XTN, W.y_exp, base=XM)})
+    W4 = pd.DataFrame(rows); W4.to_pickle(f)
+W4.round(3)
+```
+
+**Result:** all of the explanation comes from gold stories. Gold text alone explains 18.9% (embeddings) and 28.1% (named features); Fed, US data and other macro text each explain about 0% (between -0.4% and 0.6%). Without the gold tone features the named block falls to 1.8%. More PCA components help a little (13.7% with up to 20 per domain), and combining named features with PCA factors (21.6%) does worse than the named features alone. So the explanatory model is mostly gold reporting describing gold's move, which is useful for attribution but circular as "explanation".
+
+## W5: does macro text explain the macro factors themselves?
+
+*Example:* if Fed headlines in a week read hawkish, the 2 year yield should have risen that week. If text explains yields but not gold, macro news reaches gold only through markets.
+
+```{python}
+# W5: ridge on Fed text, all macro text, or gold text -> the same week's market factor moves (one seed)
+MAC = COLS["fed"] + COLS["data"] + COLS["macro"]
+rows = []
+for fct in ["d_ust2", "d_tips", "r_dxy", "r_spx", "d_vix"]:
+    y = XM[fct] * (1e4 if fct.startswith("r_") else 100)
+    for nm, cols in [("fed", COLS["fed"]), ("all macro", MAC), ("gold", COLS["gold"])]:
+        rows.append({"factor": fct, "text": nm, **run_cv("ridge", XT[cols], y, seeds=(0,))})
+pd.DataFrame(rows).pivot(index="factor", columns="text", values="R2_%").round(1)
+```
+
+**Result:** Fed text explains some of the macro factors: 6.8% of real yield moves, 6.3% of S&P 500 moves, 4.2% of 2 year yield moves, about 1% of VIX moves and nothing of the dollar. Macro text does carry market information, but weakly, and it does not show up in gold's weekly move directly.
+
+## W6: does this week's text forecast next week?
+
+*Example:* the vol scaled target turns "+2% in a calm week" and "+2% in a crisis week" into different values (large surprise vs normal week), so a few crisis weeks cannot dominate the fit. The size target asks only whether next week will move a lot, in either direction.
+
+```{python}
+# W6: three targets, each text model alone and beyond its baseline (cached, about 12 minutes).
+# Baselines: direction = this week's return, 20 day vol, this week's market moves, VIX; size = |this week's return|, vol, VIX.
+f = CACHE / "w6_forecast.pkl"
+if f.exists():
+    W6 = pd.read_pickle(f)
+else:
+    B_dir = pd.concat([W[["y_prev", "vol20"]], XM, VIX], axis=1)
+    B_abs = pd.concat([W.y_prev.abs().rename("abs_prev"), W.vol20, VIX], axis=1)
+    rows = []
+    for tgt, B in {"y_next": B_dir, "y_next_vs": B_dir, "y_next_abs": B_abs}.items():
+        rows.append({"target": tgt, "test": "baseline", "model": "ols", **run_cv("ols", B, W[tgt])})
+        for nm, X in [("pca_ols", XT), ("pls_ols", XT), ("ridge", XT), ("pca_mlp", XT), ("named_ridge", XN), ("combo", XTN)]:
+            rows.append({"target": tgt, "test": "text alone", "model": nm, **run_cv(nm, X, W[tgt])})
+        for nm, X in [("ridge", XT), ("named_ridge", XN), ("combo", XTN)]:
+            rows.append({"target": tgt, "test": "beyond baseline", "model": nm, **run_cv(nm, X, W[tgt], base=B)})
+    W6 = pd.DataFrame(rows); W6.to_pickle(f)
+W6.round(3)
+```
+
+**Result:** nothing forecasts next week.
+
+* **Direction** (`y_next`, `y_next_vs`): every text model has R2 at or below 0.1% and IC at or below 0.035. PLS overfits (R2 -13%), the neural network much more on the scaled target (-52%).
+* **Size** (`y_next_abs`): recent volatility predicts it (baseline R2 4.5%, IC 0.20; volatility clusters), and text adds nothing (beyond baseline R2 0.0%).
+
+## W7: do the four attention features forecast 4 weeks?
+
+*Example:* if over the last 4 weeks gold coverage leaned on equities and economic data rather than the dollar, does gold do better over the next 4 weeks?
+
+```{python}
+# W7: the four candidates from 04_news_conditions.qmd (dollar, data, equity attention; Fed story count), 4 week trailing means,
+# OLS, blocked CV with a 4 week embargo, 5 seeds. Then IC by year from the seed averaged predictions.
+CAND4 = ["att_dollar", "att_data", "att_equities", "n_fed"]
+X4 = XN[CAND4].rolling(4, min_periods=2).mean()
+B4 = pd.concat([W[["y_prev", "vol20"]], VIX], axis=1)
+rows = []
+for tgt in ["y_next4", "y_next4_vs"]:
+    for nm, X in [("baseline (own move, vol, VIX)", B4), ("4 attention features", X4), ("baseline + 4 attention", pd.concat([X4, B4], axis=1))]:
+        rows.append({"target": tgt, "inputs": nm, **run_cv("ols", X, W[tgt], seeds=(0, 1, 2, 3, 4), embargo=4)})
+print(pd.DataFrame(rows).round(3).to_string())
+def cv_preds(X, y, seeds=range(5), embargo=4):
+    """Out of sample OLS predictions from the blocked CV, averaged over seeds."""
+    ok = X.notna().all(axis=1) & y.notna(); Xo, yo = X[ok], y[ok]
+    P = np.zeros(len(yo))
+    for sd in seeds:
+        for tr, te in blocked_folds(len(yo), 5, 8, embargo, sd):
+            P[te] += LinearRegression().fit(Xo.iloc[tr], yo.iloc[tr]).predict(Xo.iloc[te]) / len(seeds)
+    return pd.Series(P, index=yo.index), yo
+
+for tgt in ["y_next4", "y_next4_vs"]:
+    P, yo = cv_preds(X4, W[tgt])
+    print(tgt, "IC by year:", pd.concat([P, yo], axis=1).groupby(P.index.year).apply(lambda d: d.corr().iloc[0, 1]).round(2).to_dict())
+```
+
+**Result:** the four attention features forecast the next 4 weeks out of sample: IC 0.19 for the raw return (R2 3.7%, seed spread 2.8 points) and 0.15 for the vol scaled return (R2 1.5%). The baseline of own move, volatility and VIX has no forecasting power (IC -0.05 and -0.01), and adding it to the attention features lowers R2 (more noise to fit). IC is positive in 9 of 11 years for the raw return (negative in 2017 and 2022) and 7 of 11 for the vol scaled return. Caution: these four features were chosen on 2016 to 2024, so this CV flatters them; W8 is the clean test.
+
+## W8: strict check on 2025 to 2026
+
+*Example:* the regression is fit only on weeks before December 2024 and then predicts every 2025 to 2026 week. None of those weeks were seen when the features were chosen.
+
+```{python}
+# W8: fit on weeks before Dec 2024, test 2025-26; coefficients, single feature ICs, and leave one feature out
+for tgt in ["y_next4", "y_next4_vs"]:
+    ok = X4.notna().all(axis=1) & W[tgt].notna()
+    trm, tem = ok & (weeks < pd.Timestamp("2024-12-01")), ok & (weeks >= pd.Timestamp("2025-01-01"))
+    m = LinearRegression().fit(X4[trm], W[tgt][trm]); ph = m.predict(X4[tem])
+    t = sm.OLS(W[tgt][tem].to_numpy(), sm.add_constant(ph)).fit(cov_type="HAC", cov_kwds={"maxlags": 4}).tvalues[1]
+    print(f"{tgt}: test weeks {tem.sum()}, IC {np.corrcoef(ph, W[tgt][tem])[0, 1]:.3f}, HAC t {t:.2f}")
+tgt = "y_next4_vs"; ok = X4.notna().all(axis=1) & W[tgt].notna()
+trm, tem = ok & (weeks < pd.Timestamp("2024-12-01")), ok & (weeks >= pd.Timestamp("2025-01-01"))
+mu, sd = X4[trm].mean(), X4[trm].std()
+print("coef per SD, 2016-2024 fit:", dict(zip(CAND4, LinearRegression().fit((X4[trm] - mu) / sd, W[tgt][trm]).coef_.round(3))))
+print("single feature IC 2016-24:", {c: round(np.corrcoef(X4.loc[trm, c], W[tgt][trm])[0, 1], 3) for c in CAND4})
+print("single feature IC 2025-26:", {c: round(np.corrcoef(X4.loc[tem, c], W[tgt][tem])[0, 1], 3) for c in CAND4})
+for c in CAND4:
+    cs = [x for x in CAND4 if x != c]
+    m2 = LinearRegression().fit(X4.loc[trm, cs], W[tgt][trm])
+    print(f"holdout IC without {c}: {np.corrcoef(m2.predict(X4.loc[tem, cs]), W[tgt][tem])[0, 1]:.3f}")
+```
+
+**Result:** the attention model holds on unseen weeks. Fit on 2016 to November 2024 and tested on the 93 weeks of 2025 to 2026, it reaches IC 0.32 (HAC t 2.30) for the raw 4 week return and 0.40 (HAC t 3.06) for the vol scaled return. All four features keep their 2016 to 2024 sign (dollar attention negative, data, equity attention and Fed story count positive), and no single feature carries the result: dropping any one leaves a holdout IC between 0.26 and 0.39. Caveats: 93 overlapping weeks are only about 23 independent 4 week windows, and 2025 to 2026 was one regime (Fed cuts, strong gold rally).
+
+## Summary
+
+* **Explaining:** news explains gold's week almost as well as markets (27% vs 29% out of sample) and 16% of what markets miss, but nearly all of it comes from gold stories describing the move. Macro text explains little of gold directly (about 0%), though it does explain part of the macro factors (up to 7% of yield moves).
+* **Factor construction:** hand built features (tone, attention) beat learned factors. Unsupervised PCA factors and supervised PLS factors perform about the same in sample; PLS overfits more when forecasting; the neural network is the least stable.
+* **Forecasting one week:** nothing, for direction or size.
+* **Forecasting four weeks:** a small, pre-specified set of attention features (what gold coverage talks about) shows a consistent signal, including on 2025 to 2026 weeks that were not used to choose it (IC 0.32 to 0.40). It is the one forward lead worth taking into the forecasting phase, with the caveat of a short, single regime test.
