@@ -1,0 +1,98 @@
+---
+title: "GLEAMS 1: getting started"
+subtitle: "Load data, run one signal, read the result, change a setting"
+format:
+  html:
+    toc: true
+    code-fold: false
+---
+
+This vignette takes one strategy from data to result. It runs in under a minute on the
+price data that ships with the repo.
+
+```{python}
+import warnings
+warnings.filterwarnings("ignore")
+import pandas as pd
+import gleams as gl
+pd.set_option("display.width", 140)
+```
+
+## 1. Load the data
+
+`gl.load()` reads GLD's daily prices plus any optional inputs that exist on your machine.
+
+```{python}
+data = gl.load()
+data
+```
+
+`gl.check()` says what is present, where each input comes from, and which signals are
+skipped until it exists. Nothing fails because an input is missing.
+
+```{python}
+status = gl.check(data)
+```
+
+## 2. One signal
+
+A signal turns a method into two daily numbers, both decided at the close:
+
+- a **score** in [-1, 1]: the method's view of gold (0 is neutral);
+- a **position** in [0, 1]: the GLD weight it would hold on its own.
+
+Vanessa's moving average vote looks at 765 moving average rules each day and holds GLD
+when more than half of them say "up".
+
+```{python}
+vote = gl.signal("trend", rule="vote")
+print(vote.describe())
+```
+
+## 3. Run it out of sample
+
+`gl.run` fits the signal on training days and scores it only on days it has not seen.
+Walk forward means: for each year, train on every earlier year, then test on that year.
+Nothing from the future is used.
+
+Toy example of the timing. A decision made at Monday's close is bought at Tuesday's open
+and held to Wednesday's open; moving from cash to fully invested costs 5 basis points.
+
+```{python}
+res = gl.run(vote, data, protocol="walk_forward", window="full")
+res.table()
+```
+
+Every number has a twin for buy and hold on exactly the same days (`bh_cagr`,
+`bh_sharpe`), so the comparison is fair. `years_beating_bh` counts the calendar years the
+strategy made more than simply holding GLD.
+
+```{python}
+fig = gl.plot.wealth(res, "walk_forward")
+```
+
+## 4. Change one setting
+
+Every setting is an argument. A single, slower rule: buy when the 50 day average is above
+the 200 day average.
+
+```{python}
+slow = gl.signal("trend", rule="fixed", fast=50, slow=200, name="MA 50-200")
+res2 = gl.benchmark([vote, slow], data, protocols=["walk_forward"], window="full", spa_reps=0,
+                    verbose=False)
+res2.table()
+```
+
+`docs/parameters.md` lists every setting of every signal.
+
+## 5. What would it hold today?
+
+`gl.today` fits on every day of the window and returns the weight after the latest close.
+GLEAMS does not place trades; this is the number a trading step would use.
+
+```{python}
+gl.today(vote, data)
+```
+
+Next: `02_signals_and_portfolios.qmd` runs every teammate's method and sizes positions by
+volatility.

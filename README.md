@@ -1,105 +1,109 @@
-# Trading Gold: IEOR 4571 Project
+# GLEAMS: trading gold, IEOR 4571
 
-Research and backtesting of systematic trading strategies on gold (GLD and gold futures),
-for IEOR 4571 at Columbia University.
+Research and backtesting of systematic trading strategies on GLD, for IEOR 4571 at Columbia
+University. Every team member's method lives in one Python package, `gleams`, and is tested
+the same way: same data, same costs, same timing, same train and test splits, always against
+simply holding GLD.
 
-The scope is open. Technical analysis, macro and market drivers, positioning data and ML
-models all feed the same backtest and validation code, so any idea can be tested and
-compared on equal terms.
+| | Member | Method |
+|---|---|---|
+| **G** | Siyuan Yang | gradient boosting on macro factors |
+| **L** | Jiayao Sun | literature review |
+| **E** | Vanessa Zhong | EWMA volatility timing, moving averages, news event rules |
+| **A** | Fei Xue | ARIMA |
+| **M** | Kevin Chen | media: news sentiment and top detection |
+| **S** | Yutong Li | silver ARIMAX and weighted XGBoost |
 
 ## Quick start
 
-Requirements: [uv](https://docs.astral.sh/uv/) and [Quarto](https://quarto.org/).
-Python 3.11 is pinned in `.python-version`; uv installs it if needed.
+Requirements: [uv](https://docs.astral.sh/uv/) and, for the vignettes,
+[Quarto](https://quarto.org/). Python 3.11 is pinned; uv installs it if needed.
 
 ```shell
 git clone https://github.com/kc2998/ieor4571-gld.git
 cd ieor4571-gld
-uv sync
-uv run python -c "import gold; print('ok')"
+uv sync                                  # installs gleams and its dependencies
+git config core.hooksPath .githooks      # once: the commit authorship checks
+uv run gleams check                      # what data is present, which signals are skipped
+uv run gleams benchmark --group fast     # every quick signal, three protocols, vs buy and hold
 ```
 
-`uv sync` installs the exact versions in `uv.lock`, including the `dev` group (pytest, ruff),
-and installs `src/gold` in editable mode so `import gold` works from any notebook or script.
-For the ML packages (scikit-learn, statsmodels), run `uv sync --group ml`.
+In Python:
 
-Register the Jupyter kernel that the notebooks and Quarto files use:
+```python
+import gleams as gl
 
-```shell
-uv run python -m ipykernel install --user --name ieor4571-project --display-name "Python (IEOR4571 Project)"
+data = gl.load()
+trend = gl.signal("trend", rule="vote")                    # Vanessa's MA vote
+res = gl.run(trend, data, protocol="walk_forward")
+res.table()
+
+ens = gl.portfolio(["ma_vote", "v1_ewma", "arima", "news_tone"], combine="factor")
+bench = gl.benchmark([trend, ens], data)                     # three protocols, SPA test
+gl.tearsheet(bench, "MA vote")
 ```
 
-Common commands:
+Start with `vignettes/01_getting_started.qmd`. Every setting is listed in
+`docs/parameters.md`; the design is in `docs/gleams_plan.md`.
+
+## Pipeline
+
+```text
+fetch (optional) -> build -> features -> signals -> portfolio -> risk -> evaluate
+```
+
+- **Signals** turn a method into a daily score in [-1, 1] and a standalone GLD weight.
+- **Portfolios** combine scores (`equal`, `inverse_vol`, `factor`, `regime`) and size the
+  result (`long_cash`, `linear`, `vol_target`).
+- **Evaluation** runs single split, walk forward and leave one year out, with a Hansen SPA test.
+
+Missing inputs never stop a run: signals that need them are listed as skipped.
+
+## Layout
+
+```text
+src/gleams/     the package (data, features, signals, portfolio, risk, evaluate, plot, cli)
+data/           inputs; README lists every file's source; manifest.csv records hashes
+studies/        each member's original research, one folder per study; still reproduces their numbers
+experiments/    YAML run definitions: gleams run experiments/<name>.yaml
+report/         write-up sections, literature review, figures
+vignettes/      guided walkthroughs of the tool
+docs/           design notes, parameter reference, findings
+tests/          uv run pytest
+archive/        stale material, kept locally (not in git; also in the pre-gleams tag)
+results/        run outputs (not in git)
+```
+
+## Common commands
 
 | Task | Command |
 |---|---|
-| Open notebooks | `uv run jupyter lab` |
-| Render a Quarto file | `quarto render 02_eda/market/01_example.qmd` |
-| Run tests | `uv run pytest` |
+| Data status | `uv run gleams check` |
+| List signals | `uv run gleams list` |
+| Run an experiment | `uv run gleams run experiments/ensembles_recent.yaml` |
+| Benchmark a group | `uv run gleams benchmark --window recent --group all` |
+| Build an input | `uv run gleams build news_factors` (or `macro_panel`, `finbert`, `manifest`) |
+| Download data | `uv run gleams fetch gld` (see `uv run gleams fetch --help`) |
+| Tests | `uv run pytest` |
 | Lint | `uv run ruff check .` |
-| Add a package | `uv add <name>` or `uv add --group ml <name>` |
+| Render a vignette | `quarto render vignettes/01_getting_started.qmd` |
+| Add a package | `uv add <name>` (commit `pyproject.toml` and `uv.lock` together) |
 
-Always add packages with `uv add` so `pyproject.toml` and `uv.lock` stay in step, and commit
-both files together.
+## Data
 
-## Repository structure
-
-Numbered folders hold exploration (notebooks, `.qmd` files, findings) in research order.
-Reusable code lives in `src/gold/`, which uses plain names because Python cannot import a
-module whose name starts with a digit.
-
-```text
-.
-├── 00_docs/              # plans and design notes
-├── configs/              # data settings and one yaml per experiment
-├── 01_data/              # download and check data; raw/ and processed/ are gitignored
-├── 02_eda/
-│   ├── technical/        # price behavior, trends, volatility regimes
-│   └── market/           # real yields, USD, positioning, ETF flows
-├── 03_features/          # feature builders (Siyuan's technical and macro panel)
-├── 04_models/            # notebooks for models before they move into src/gold/models
-├── 05_backtest/          # each method's experiment script, plus run_benchmark.py
-├── 06_evaluation/        # significance tests, bootstrap plots, sensitivity
-├── 07_report/            # write ups, figures, slides
-├── src/gold/
-│   ├── data/             # loaders: GLD prices, news, MarketData for the benchmark
-│   ├── features/         # shared feature code (news topics, news scores)
-│   ├── models/           # one module per method, all behind the Strategy interface
-│   ├── backtest/         # team engine (close or next open) and Siyuan's ledger
-│   └── validation/       # protocols (single split, walk forward, leave one year out),
-│                         # significance tests, benchmark runner
-├── scripts/              # data download entry points
-├── results/              # one folder per run (gitignored)
-├── tests/
-└── local/                # personal scratch, papers, notes (gitignored)
-```
-
-### Unified benchmark
-
-`uv run --group ml python 05_backtest/run_benchmark.py --window recent` fits and scores
-every strategy in `src/gold/models/` with the same prices, costs, timing and splits. See
-`00_docs/10_unified_benchmark.md` for the protocols and how to add a method.
-
-## Naming conventions
-
-| Item | Pattern | Example |
-|---|---|---|
-| Notebook or Quarto file | `NN_topic.ipynb` / `.qmd` inside its stage folder | `02_eda/market/02_real_yields_vs_gold.qmd` |
-| Module in `src/gold/` | lowercase, one topic per file | `features/technical.py` |
-| Experiment config | `configs/experiments/<short_name>.yaml` | `ma_crossover_50_200.yaml` |
-| Run output | `results/<YYYYMMDD>_<short_name>/` | `results/20261115_ma_crossover_50_200/` |
-| Branch | `<area>/<short_description>` | `eda/real_yields`, `model/breakout` |
-
-Move a function into `src/gold/` once it is used in a second notebook.
+The repo is public, so data stays out of git except four small price files. The rest is
+shared through the team Drive; `data/README.md` says where every file comes from and which
+command rebuilds it. API keys (`FRED_API_KEY` and the like) go in `.env`, which git ignores.
 
 ## Workflow
 
-1. Pull the latest `main`: `git switch main && git pull`.
-2. Create a branch: `git switch -c eda/real_yields`.
-3. Commit as you go, then push: `git push -u origin eda/real_yields`.
-4. Open a pull request into `main` and ask a teammate to review.
+1. `git switch main && git pull`
+2. `git switch -c <area>/<short_description>` (e.g. `signal/arimax_gold_silver`)
+3. Commit, push, open a pull request into `main`, ask a teammate to review.
 
-Do not push directly to `main`. Clear notebook outputs before committing if they are large.
+To add a method: write `src/gleams/signals/<name>.py` with `make_<kind>()`, `KINDS` and
+`PRESETS` (see any existing module), list it in `src/gleams/signals/__init__.py`, add its
+settings to `docs/parameters.md`, and put the research that led to it in `studies/<name>/`.
 
 ## Commit authorship
 
@@ -112,9 +116,3 @@ enforce this:
 - `.github/workflows/no-ai-attribution.yml`: the same check runs on every push and pull
   request on GitHub.
 - `.claude/settings.json`: turns off Claude Code's commit and pull request attribution.
-
-## Good to know
-
-- **API keys** (for example FRED) go in a `.env` file at the repo root, which git ignores.
-  Never put keys in code or notebooks.
-- **Personal files** (papers, scratch notebooks) go in `local/`, which git ignores.

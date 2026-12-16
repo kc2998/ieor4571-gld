@@ -21,10 +21,20 @@ dist/
 # Personal scratch, papers and notes
 local/
 
-# Data is rebuilt from 01_data/, never committed
-01_data/raw/*
-01_data/processed/*
-!01_data/**/.gitkeep
+# Run records from `gleams run` live in results/
+
+# Data never goes in git (public repo). Exceptions: the four price files and the QC
+# samples already tracked, plus data/README.md and data/manifest.csv.
+data/raw/*
+data/interim/*
+data/processed/*
+!data/**/.gitkeep
+
+# Stale material, kept locally for reference (all of it is in the pre-gleams tag)
+archive/
+
+# Outputs written by study notebooks and scripts
+studies/**/*_outputs/
 
 # Experiment outputs: regenerate them, never commit them
 results/*
@@ -37,6 +47,7 @@ results/*
 *.xlsx
 *.pkl
 *.pickle
+!data/manifest.csv
 
 # Secrets (API keys for FRED, etc.)
 .env

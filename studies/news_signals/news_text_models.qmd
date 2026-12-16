@@ -1,0 +1,375 @@
+---
+title: "Learning GLD moves from news text"
+subtitle: "PLS, ridge and a small neural network on FinBERT embeddings and TF-IDF, tested walk forward"
+date: 2026-12-03
+execute:
+  warning: false
+---
+
+## Purpose
+
+`04_news_conditions.qmd` tested hand built features one at a time. Here a model chooses its own features from the text: every dimension of the FinBERT embedding, or every word and word pair in the day's headlines, weighted in whatever way best fits GLD returns.
+
+The danger is overfitting: 768 embedding dimensions or 5,000 words against about 2,000 days. So every result here is **out of sample**. Each year from 2018 to 2024 is predicted by a model trained only on earlier years. 2025 to 2026 is held out and used once, in T7.
+
+*Example:* to score 2021, the model is fit on 2016 to 2020 (minus the last few days, whose forward returns would reach into 2021). Its settings (number of PLS components, ridge penalty) are chosen inside those years. Only then does it see 2021's text, and its 2021 predictions are compared with what GLD did.
+
+Runtime: T3 and T5 take about 6 and 10 minutes the first time; their results are saved to `data/processed/text_models/` and reloaded on later renders. Delete that folder to recompute.
+
+## Variable names
+
+**Text inputs (one row per GLD trading day)**
+
+| Name | Meaning | Example |
+|---|---|---|
+| `XG` | Mean FinBERT embedding (768 numbers) of the day's core gold headlines | 4 gold headlines averaged into one vector |
+| `XH` | Same for gold and macro headlines together | 4 gold and 12 Fed headlines averaged |
+| `XB` | Same for the bodies of gold and macro stories | |
+| `DOC` | The day's gold and macro headlines joined into one text, wire tags removed; turned into TF-IDF word weights inside each fold | "Gold drops to 7-week low on Fed rate hike prospects . St Louis Fed Pres ..." |
+| `XG20`, `DOC20` | 20 day versions: trailing mean of `XG`; the last 20 days of `DOC` joined | |
+
+Embeddings are demeaned within each (publication, period) before averaging, so a change of outlet does not look like a change of news.
+
+**Targets** (same as `04_news_conditions.qmd`, in bp): `r_desc` (the move the news describes), `r_next` (the next day), `f5`, `f20` (close t to close t+5 / t+20).
+
+**Models**
+
+| Name | What it does |
+|---|---|
+| `pls` | Partial least squares: finds a few directions in the inputs that covary most with the target, then regresses on them (1 to 10 components, chosen in training) |
+| `ridge` | Linear regression on all inputs with a penalty that shrinks weights toward 0 (penalty chosen in training) |
+| `mlp` | Neural network with one hidden layer of 64 units, weight penalty chosen in training, early stopping |
+| `tfidf_pls`, `tfidf_ridge` | PLS or ridge on TF-IDF word and word pair weights of `DOC` (5,000 most frequent terms of the training years) |
+| `baseline` | Plain regression on market moves (`r_desc`) or on momentum plus markets (`r_next`, `f5`, `f20`), the `MKT1` and `FWD_CTRL` sets of the conditions notebook |
+
+**Scores**
+
+| Name | Meaning | How to read |
+|---|---|---|
+| `R2_oos_%` | 1 - (squared error of the model) / (squared error of predicting the training mean), pooled over all test years | Above 0: beats "always predict the average". 1% is already notable for forward returns |
+| `IC` | Correlation of prediction and actual return | 0.05 to 0.10 would be useful for forward returns; 0.4 for describing the day |
+| `hit` | Share of days where prediction and actual are on the same side of the training mean | 0.50 = coin flip |
+| `HAC t` | Newey-West t of the actual return regressed on the prediction | as in the conditions notebook |
+
+## Roadmap
+
+| Step | Question | Output |
+|---|---|---|
+| T1 | Inputs and text matrices | `XG`, `XH`, `XB`, `DOC` |
+| T2 | Walk forward engine | `walk()` |
+| T3 | Can any text model describe or predict GLD? | grid: 4 inputs x 3 to 2 models x 3 targets |
+| T4 | Does text explain what markets miss on the day? | R2 on the market residual |
+| T5 | Does slow (20 day) text predict? | `XG20`, `DOC20` vs `f5`, `f20` |
+| T6 | Is the slow result stable, and is it just momentum? | IC by year, HAC t, words |
+| T7 | Holdout 2025 to 2026 | one look |
+| T8 | What does the describe model read? | top words |
+
+## Decision log
+
+| Step | Decision | Why |
+|---|---|---|
+| T2 | Yearly expanding walk forward, test years 2018 to 2024; settings tuned by 3 time ordered splits inside the training years | Text has far more inputs than days; only out of sample scores are meaningful |
+| T2 | Drop the last h training days before each test year (h = 1, 5, 20) | Their forward returns overlap the test year |
+| T2 | TF-IDF vocabulary and scaling fit inside each fold | The vocabulary of later years must not leak into earlier fits |
+| T2 | R2 against the training mean, not 0 | Standard for return forecasts (Campbell and Thompson); predicting the mean is the fair naive rule |
+| T3 | Embeddings demeaned within publication and period | Same as the regimes in the conditions notebook |
+| T4 | Remove what markets explain inside each fold (OLS on training days only) | Market adjusted target without look ahead |
+| T6 | Reuse each fold's chosen penalty when rebuilding predictions | Saves the 10 minute retune; same numbers |
+| T7 | Holdout uses penalty 10 (f5) and 3 (f20), the median of each fold's choice in T5 | Fixed before looking at the holdout |
+| - | No fine tuning of FinBERT on returns | Frozen embeddings plus ridge, PLS or a neural network find no forward signal; a 110 million parameter model fit to about 2,000 noisy daily returns would mostly memorize |
+
+## Setup
+
+```{python}
+# Setup: libraries, paths, cache folder for the slow steps
+import time
+import warnings
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.cross_decomposition import PLSRegression
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
+from sklearn.neural_network import MLPRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+from gleams.features.news import load_articles
+from gleams.paths import PROCESSED, RAW
+
+warnings.filterwarnings("ignore")
+FB = PROCESSED / "finbert"
+CACHE = PROCESSED / "text_models"
+CACHE.mkdir(exist_ok=True)
+```
+
+## T1: inputs and text matrices
+
+*Example:* on a day with 4 gold headlines, `XG` is the average of their 4 embeddings, and `DOC` is one text with all of that day's gold and macro headlines separated by " . ". A model can then learn, say, that days whose text contains "gold slides" and "yields rise" were down days.
+
+```{python}
+# T1a: articles, FinBERT outputs, GLD, market controls, targets (same definitions as 04_news_conditions.qmd)
+a = load_articles(columns=["article_id", "publication", "title", "trade_date", "gold_core", "fed_core", "data_core", "macro_mention"])
+a["macro_any"] = a["fed_core"] | a["data_core"] | a["macro_mention"]
+hs = pd.read_parquet(FB / "headlines_scores.parquet"); He = np.load(FB / "headlines_emb.npy")
+bs = pd.read_parquet(FB / "bodies_scores.parquet"); Be = np.load(FB / "bodies_emb.npy")
+gld = pd.read_csv(RAW / "GLD_daily_2015_2026.csv", parse_dates=["Date"]).set_index("Date")
+gld["r"] = np.log(gld["Close"]).diff()
+days = gld.index[gld.index >= "2016-01-04"]
+DEV = days < "2025-01-01"
+R = pd.DataFrame(index=days)
+R["r_desc"] = gld["r"].shift(1).reindex(days)
+R["r_next"] = gld["r"].reindex(days)
+for h in (5, 20):
+    R[f"f{h}"] = gld["r"][::-1].rolling(h).sum()[::-1].shift(-1).reindex(days)
+R["lag5"] = gld["r"].rolling(5).sum().shift(1).reindex(days)
+R["lag20"] = gld["r"].rolling(20).sum().shift(1).reindex(days)
+mc = pd.read_csv(RAW / "market_controls.csv", parse_dates=["date"]).set_index("date")
+M = mc.reindex(mc.index.union(gld.index)).ffill(limit=3).reindex(gld.index)
+CC = pd.DataFrame({"d_tips": M.tips10.diff(), "d_ust2": M.ust2.diff(), "d_bei": M.bei10.diff(), "r_dxy": np.log(M.dxy).diff(),
+                   "r_spx": np.log(M.spx).diff(), "d_vix": M.vix.diff(), "vix": M.vix}).shift(1).reindex(days)
+C20 = pd.DataFrame({"tips_20": M.tips10.diff(20), "ust2_20": M.ust2.diff(20), "bei_20": M.bei10.diff(20), "dxy_20": np.log(M.dxy).diff(20),
+                    "vix_20": M.vix.diff(20), "spx_20": np.log(M.spx).diff(20)}).shift(1).reindex(days)
+MKT1 = ["d_tips", "d_ust2", "d_bei", "r_dxy", "r_spx", "d_vix"]
+FWD_CTRL = pd.concat([R[["r_desc", "lag5", "lag20"]], C20, CC[["vix"]]], axis=1)
+print(f"{len(a):,} stories; {DEV.sum():,} dev days, {(~DEV).sum():,} holdout days")
+```
+
+**Result:** 49,638 stories; 2,264 development days (2016 to 2024) and 467 holdout days.
+
+```{python}
+# T1b: daily text matrices. Embeddings demeaned within (publication, period), then averaged per day.
+TAG_RE = r"^((?:UPDATE \d+|REFILE|CORRECTED|RPT)-)*(?:[A-Z][A-Z .&]+-)?"
+h_idx = pd.Series(np.arange(len(hs)), index=hs["id"]); b_idx = pd.Series(np.arange(len(bs)), index=bs["id"])
+
+def daily_emb(rows, E, idx):
+    X = E[idx.reindex(rows["article_id"]).to_numpy()].astype(np.float32)
+    grp = (rows["publication"] + "|" + rows["period"]).to_numpy()
+    for gname in np.unique(grp):
+        X[grp == gname] -= X[grp == gname].mean(0)
+    return pd.DataFrame(X, index=rows["trade_date"].to_numpy()).groupby(level=0).mean().reindex(days)
+
+gm = a[a["gold_core"] | a["macro_any"]]
+XG = daily_emb(a[a["gold_core"]], He, h_idx)
+XH = daily_emb(gm, He, h_idx)
+XB = daily_emb(gm[gm["article_id"].isin(b_idx.index)], Be, b_idx)
+DOC = gm.assign(h=gm["title"].fillna("").str.replace(TAG_RE, "", regex=True)).groupby("trade_date")["h"].apply(" . ".join).reindex(days)
+for name, X in [("XG", XG), ("XH", XH), ("XB", XB)]:
+    print(name, "dev days with text:", int(X[DEV].notna().all(axis=1).sum()))
+print("DOC dev days:", int(DOC[DEV].notna().sum()))
+```
+
+**Result:** gold headline embeddings exist on 2,188 of 2,264 development days, gold and macro headlines on all 2,264, bodies on 2,218.
+
+## T2: walk forward engine
+
+*Example:* for `f5` and test year 2021, training uses days from 2016 up to the end of 2020 minus the last 5 days (their 5 day returns end in 2021). `GridSearchCV` splits those training days into 3 time ordered pieces to choose, say, 3 PLS components; the model is refit on all training days and predicts every 2021 day.
+
+```{python}
+# T2: models and the walk forward loop. resid_on = market columns to remove from the target inside each fold.
+YEARS = range(2018, 2025)
+HZN = {"r_desc": 0, "r_next": 1, "f5": 5, "f20": 20}
+
+class Dense(BaseEstimator, TransformerMixin):
+    def fit(self, X, y=None): return self
+    def transform(self, X): return X.toarray()
+
+def tfidf():
+    return TfidfVectorizer(min_df=5, max_df=0.5, ngram_range=(1, 2), max_features=5000, sublinear_tf=True, stop_words="english")
+
+TS = TimeSeriesSplit(3)
+MODELS = {
+    "pls": lambda: GridSearchCV(make_pipeline(StandardScaler(), PLSRegression(scale=False)),
+                                {"plsregression__n_components": [1, 2, 3, 5, 10]}, cv=TS, scoring="r2"),
+    "ridge": lambda: GridSearchCV(make_pipeline(StandardScaler(), Ridge()), {"ridge__alpha": [1e2, 1e3, 1e4, 1e5]}, cv=TS, scoring="r2"),
+    "mlp": lambda: GridSearchCV(TransformedTargetRegressor(make_pipeline(StandardScaler(), MLPRegressor(
+                                    hidden_layer_sizes=(64,), early_stopping=True, max_iter=300, random_state=0)), transformer=StandardScaler()),
+                                {"regressor__mlpregressor__alpha": [1.0, 10.0, 100.0]}, cv=TS, scoring="r2"),
+    "tfidf_pls": lambda: GridSearchCV(make_pipeline(tfidf(), Dense(), PLSRegression(scale=True)),
+                                      {"plsregression__n_components": [1, 2, 3, 5]}, cv=TS, scoring="r2"),
+    "tfidf_ridge": lambda: GridSearchCV(make_pipeline(tfidf(), Ridge()), {"ridge__alpha": [0.3, 1, 3, 10, 30]}, cv=TS, scoring="r2"),
+    "baseline": lambda: LinearRegression(),
+}
+
+def scores(P):
+    return {"R2_oos_%": 100 * (1 - ((P.y - P.p) ** 2).sum() / ((P.y - P.mu) ** 2).sum()), "IC": P[["y", "p"]].corr().iloc[0, 1],
+            "hit": (np.sign(P.p - P.mu) == np.sign(P.y - P.mu)).mean(), "n": len(P)}
+
+def walk(model, X, tgt, resid_on=None, years=YEARS):
+    """Out of sample predictions for each test year; returns (scores, predictions, chosen settings per year)."""
+    y = R[tgt] * 1e4
+    ok = (X.notna().all(axis=1) if isinstance(X, pd.DataFrame) else X.notna()) & y.notna()
+    if resid_on is not None:
+        ok &= resid_on.notna().all(axis=1)
+    preds, chosen = [], []
+    for Y in years:
+        trix = np.where(ok & (days.year < Y) & DEV)[0]
+        trix = trix[: len(trix) - HZN[tgt]] if HZN[tgt] else trix          # purge overlap with the test year
+        te = ok & (days.year == Y)
+        ytr, yte = y.iloc[trix], y[te]
+        if resid_on is not None:                                          # market adjustment fit on training days only
+            ols = LinearRegression().fit(resid_on.iloc[trix], ytr)
+            ytr, yte = ytr - ols.predict(resid_on.iloc[trix]), yte - ols.predict(resid_on[te])
+        m = MODELS[model]().fit(X.iloc[trix], ytr)
+        preds.append(pd.DataFrame({"y": yte, "p": np.ravel(m.predict(X[te])), "mu": ytr.mean()}, index=days[te]))
+        chosen.append(getattr(m, "best_params_", {}))
+    P = pd.concat(preds)
+    return scores(P), P, chosen
+
+print(walk("baseline", CC[MKT1], "r_desc")[0])
+```
+
+**Result:** the market baseline describes the gold move out of sample with R2 19.5%, IC 0.49 and the right sign on 69% of days; that is the bar for "describing" in T3.
+
+## T3: can any text model describe or predict GLD?
+
+*Example:* a row `XG gold headlines | mlp | r_desc` with IC 0.40 means the neural network, never having seen that year, produces predictions whose correlation with the actual described move is 0.40. The same row under `f5` with IC near 0 means the same text says nothing about the next 5 days.
+
+```{python}
+# T3: every input x model x target (cached). About 6 minutes the first time.
+f = CACHE / "t3_grid.pkl"
+if f.exists():
+    T3 = pd.read_pickle(f)
+else:
+    INPUTS = {"XG gold headlines": XG, "XH gold+macro headlines": XH, "XB gold+macro bodies": XB}
+    rows, t0 = [], time.time()
+    for tgt in ["r_desc", "r_next", "f5"]:
+        base = CC[MKT1] if tgt == "r_desc" else FWD_CTRL
+        s, _, c = walk("baseline", base, tgt)
+        rows.append({"target": tgt, "input": "markets" if tgt == "r_desc" else "momentum+markets", "model": "baseline", **s, "params": c})
+        for name, X in INPUTS.items():
+            for mdl in ["pls", "ridge", "mlp"]:
+                s, _, c = walk(mdl, X, tgt); rows.append({"target": tgt, "input": name, "model": mdl, **s, "params": c})
+        for mdl in ["tfidf_pls", "tfidf_ridge"]:
+            s, _, c = walk(mdl, DOC, tgt); rows.append({"target": tgt, "input": "TF-IDF headlines", "model": mdl, **s, "params": c})
+        print(tgt, "done", round(time.time() - t0), "s")
+    T3 = pd.DataFrame(rows); T3.to_pickle(f)
+T3.drop(columns="params").round(3)
+```
+
+**Result:**
+
+* **Describing the day works.** The best text models recover the described move nearly as well as markets: TF-IDF ridge R2 17.7% (IC 0.43, hit 67%), the neural network on gold headline embeddings 15.9% (IC 0.40), ridge on the same 13.2%, PLS 8.2%.
+* **Only gold headlines carry it.** Gold and macro headlines together (IC 0.10 to 0.16) and bodies (IC 0.08 to 0.09) are much weaker: averaging many macro stories dilutes the gold signal.
+* **Nothing predicts.** For `r_next` and `f5` every model has R2 between -14% and +0.1%, IC between -0.04 and 0.05, and hit rates of 48% to 53%. Even the momentum plus markets baseline is negative (R2 -2.8% and -9.6%).
+
+## T4: does text explain what markets miss on the day?
+
+*Example:* on a day when real yields fell and the dollar weakened, markets "predict" gold +0.6%. If gold actually rose 1.5%, the extra 0.9% is the residual. If headlines that day said "safe haven demand" and "Middle East tensions", a text model can learn that such days have a positive residual.
+
+```{python}
+# T4: target = described move minus what markets explain (fit inside each fold)
+T4 = pd.DataFrame([{"input": n, "model": m, **walk(m, X, "r_desc", resid_on=CC[MKT1])[0]}
+                   for n, X, m in [("XG gold headlines", XG, "ridge"), ("XG gold headlines", XG, "mlp"), ("TF-IDF headlines", DOC, "tfidf_ridge")]])
+T4.round(3)
+```
+
+**Result:** text explains 6.3% to 9.0% of the variation markets miss (neural network on gold headlines: R2 9.0%, IC 0.30; ridge 6.5%; TF-IDF ridge 6.3%). News carries same day information beyond prices, matching the attention result of the conditions notebook.
+
+## T5: does slow text predict?
+
+*Example:* `DOC20` on a given day holds the last 20 days of headlines as one text. If three weeks of "gold drops", "weekly fall" and "worst month" tend to come before a rebound, a model fit on earlier years can learn that and predict a positive `f20`.
+
+```{python}
+# T5: 20 day text vs f5 and f20 (cached). About 10 minutes the first time; the 20 day TF-IDF fits are the slow part.
+XG20 = XG.rolling(20, min_periods=10).mean()
+docs_l = DOC.fillna("").tolist()
+DOC20 = pd.Series([" . ".join(docs_l[max(0, i - 19): i + 1]) for i in range(len(docs_l))], index=days).where(DOC.notna())
+f = CACHE / "t5_slow.pkl"
+if f.exists():
+    T5 = pd.read_pickle(f)
+else:
+    rows = []
+    for tgt in ["f5", "f20"]:
+        s, _, c = walk("baseline", FWD_CTRL, tgt); rows.append({"target": tgt, "input": "momentum+markets", "model": "baseline", **s, "params": c})
+        for n, X, m in [("XG ma20", XG20, "ridge"), ("XG ma20", XG20, "pls"), ("TF-IDF 20 days", DOC20, "tfidf_ridge")]:
+            s, _, c = walk(m, X, tgt); rows.append({"target": tgt, "input": n, "model": m, **s, "params": c})
+    T5 = pd.DataFrame(rows); T5.to_pickle(f)
+T5.drop(columns="params").round(3)
+```
+
+**Result:** only the 20 day TF-IDF ridge is above zero: R2 0.9% for `f5` (IC 0.08, hit 54.5%) and 2.6% for `f20` (IC 0.13, hit 55.7%). Embedding versions are weaker: ridge -1.4% (`f5`) and 1.0% (`f20`, IC 0.07); PLS -7.4% and -14.9%.
+
+## T6: is the slow result stable, and is it just momentum?
+
+*Example:* if the model only learned "after a bad month gold rebounds", its forecast would track `lag20` (past 20 day return) with a negative sign, and it would add nothing once `lag20` is in the regression.
+
+```{python}
+# T6: rebuild the 20 day TF-IDF predictions with each fold's chosen penalty; IC by year, HAC t alone and with controls, top words
+def walk_fixed(X, tgt, alphas):
+    y = R[tgt] * 1e4; ok = X.notna() & y.notna(); preds = []; m = None
+    for Y, al in zip(YEARS, alphas):
+        trix = np.where(ok & (days.year < Y) & DEV)[0]; trix = trix[: len(trix) - HZN[tgt]]
+        te = ok & (days.year == Y)
+        m = make_pipeline(tfidf(), Ridge(alpha=al)).fit(X.iloc[trix], y.iloc[trix])
+        preds.append(pd.DataFrame({"y": y[te], "p": m.predict(X[te]), "mu": y.iloc[trix].mean()}, index=days[te]))
+    return pd.concat(preds), m
+
+for tgt in ["f5", "f20"]:
+    alphas = [p["ridge__alpha"] for p in T5[(T5.model == "tfidf_ridge") & (T5.target == tgt)]["params"].iloc[0]]
+    P, mlast = walk_fixed(DOC20, tgt, alphas)
+    alone = sm.OLS(P.y, sm.add_constant(P.p)).fit(cov_type="HAC", cov_kwds={"maxlags": HZN[tgt]})
+    d = pd.concat([P[["y", "p"]], FWD_CTRL], axis=1).dropna()
+    ctrl = sm.OLS(d.y, sm.add_constant(d.drop(columns="y"))).fit(cov_type="HAC", cov_kwds={"maxlags": HZN[tgt]})
+    print(f"\n{tgt}: penalties {alphas} | R2_oos {scores(P)['R2_oos_%']:.2f}% | HAC t alone {alone.tvalues['p']:.2f}, "
+          f"with controls {ctrl.tvalues['p']:.2f} | corr with lag20 {d.p.corr(d.lag20):.2f}")
+    print("   IC by year:", P.groupby(P.index.year).apply(lambda g: g[["y", "p"]].corr().iloc[0, 1]).round(2).to_dict())
+    w = pd.Series(mlast.named_steps["ridge"].coef_, index=mlast.named_steps["tfidfvectorizer"].get_feature_names_out()).sort_values()
+    print("   words -> lower gold:", ", ".join(w.index[:12])); print("   words -> higher gold:", ", ".join(w.index[-12:][::-1]))
+```
+
+**Result:**
+
+* **f20:** IC positive in 6 of 7 years (0.12 to 0.25; -0.12 in 2023), but HAC t only 1.73 alone and 1.62 with momentum and markets.
+* **f5:** IC positive in 6 of 7 years (2019 negative), HAC t 1.76 alone and 2.31 with controls.
+* **Not momentum:** the forecast correlates +0.11 (`f20`) and +0.19 (`f5`) with the past 20 day return, so it is not simply betting on reversal.
+* **The words are a mix.** Some read as reversal ("gold drops", "weekly dip", "worst month" point to higher gold later; "month peak", "month highs" to lower). Others are calendar and era words ("august", "november", "hikes 2016", "2022"), a sign the model partly memorizes periods.
+
+## T7: holdout 2025 to 2026
+
+*Example:* the model is fit once on all of 2016 to 2024 and predicts every 2025 to 2026 day. If it found something real, its predictions should still correlate with what GLD did next.
+
+```{python}
+# T7: one look at the holdout for the only forward candidate (20 day TF-IDF ridge); penalties = median of T5's fold choices
+HO = ~DEV
+rows = []
+for tgt, al in [("f5", 10), ("f20", 3)]:
+    y = R[tgt] * 1e4; ok = DOC20.notna() & y.notna()
+    trix = np.where(ok & DEV)[0]; trix = trix[: len(trix) - HZN[tgt]]
+    m = make_pipeline(tfidf(), Ridge(alpha=al)).fit(DOC20.iloc[trix], y.iloc[trix])
+    te = ok & HO
+    P = pd.DataFrame({"y": y[te], "p": m.predict(DOC20[te]), "mu": y.iloc[trix].mean()})
+    t = sm.OLS(P.y, sm.add_constant(P.p)).fit(cov_type="HAC", cov_kwds={"maxlags": HZN[tgt]}).tvalues["p"]
+    rows.append({"target": tgt, **scores(P), "HAC t": t})
+pd.DataFrame(rows).round(3)
+```
+
+**Result:** the forward signal does not hold. On 2025 to 2026, IC is 0.011 for `f5` and -0.051 for `f20` (HAC t 0.13 and -0.37). R2 (0.5% and 1.0%) and hit rates (56% and 58%) look positive only because the model's average forecast is positive and gold rallied; the day to day ranking carries no information.
+
+## T8: what does the describe model read?
+
+*Example:* if "gold slides" has a large negative weight, days whose headlines say "gold slides" get a negative predicted move. The list shows whether the model learned sensible language.
+
+```{python}
+# T8: TF-IDF ridge on the described move, fit on all dev days (penalty 3, the value T4 chose most often), largest weights
+y = R["r_desc"] * 1e4; ok = DOC.notna() & y.notna() & DEV
+md = make_pipeline(tfidf(), Ridge(alpha=3)).fit(DOC[ok], y[ok])
+w = pd.Series(md.named_steps["ridge"].coef_, index=md.named_steps["tfidfvectorizer"].get_feature_names_out()).sort_values()
+print("down day words:", ", ".join(w.index[:20]))
+print("up day words:  ", ", ".join(w.index[-20:][::-1]))
+```
+
+**Result:** the model reads the move and its usual causes. Down day words: "gold falls", "gold slides", "gold slips", "yields rise", "stronger dollar", "dollar gains", "week low". Up day words: "gold jumps", "gold rises", "yields fall", "dollar slips", "dollar falls", "safe", "weak". It learned the textbook gold drivers (real yields, the dollar, safe haven demand) from text alone.
+
+## Summary
+
+* **Text describes the day well and adds to markets.** Out of sample, headlines recover the described GLD move almost as well as same day market moves (R2 17.7% vs 19.5%), and explain 6% to 9% of what markets miss.
+* **Text does not predict GLD.** No input (gold headline embeddings, gold and macro embeddings, bodies, TF-IDF) and no model (PLS, ridge, neural network) predicts the next day or the next 5 days. The one positive in sample result (20 day TF-IDF, R2 2.6% on `f20`) has t below 2 and disappears in 2025 to 2026.
+* **PLS is the weakest learner here.** With so many noisy inputs, ridge's smooth shrinkage beats PLS's few hard chosen directions, and the small neural network only helps when the signal is strong (describing the day).
+* This agrees with `04_news_conditions.qmd`: news is a strong *descriptive* layer for the market state (what moved gold and why) but not a forecasting edge at a daily horizon.
+
+**On a bigger neural network.** Fine tuning FinBERT end to end on returns would fit 110 million parameters to about 2,000 noisy daily targets; given that frozen embeddings with ridge, PLS or a small network show no forward signal, it would mostly memorize. A more promising use of the same machinery is the describing task (a better "why did gold move" reader for the dashboard), or a higher frequency target (intraday moves after timestamped stories), where the news effect has not yet been priced.

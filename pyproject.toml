@@ -1,8 +1,11 @@
 [project]
-name = "ieor4571-project"
+name = "gleams-gld"
 version = "0.1.0"
-description = "Research and backtesting of trading strategies on gold"
-authors = [{ name = "Kevin" }]
+description = "GLEAMS: the IEOR 4571 team's GLD trading research toolkit (signals, portfolios, protocols)"
+authors = [
+    { name = "Kevin Chen" }, { name = "Vanessa Zhong" }, { name = "Siyuan Yang" },
+    { name = "Fei Xue" }, { name = "Yutong Li" }, { name = "Jiayao Sun" },
+]
 readme = "README.md"
 requires-python = "==3.11.*"
 dependencies = [
@@ -19,8 +22,13 @@ dependencies = [
     "arch>=7.0",
     # Exchange trading calendar for the news-regime backtest
     "exchange-calendars>=4.5",
-    # Config files in configs/
+    # Settings (gleams.yaml) and experiment files (experiments/*.yaml)
     "pyyaml>=6.0",
+    # Models used by the signals: GBDT and top model (scikit-learn), ARIMA (statsmodels),
+    # weighted XGBoost (xgboost)
+    "scikit-learn>=1.5",
+    "statsmodels>=0.14",
+    "xgboost>=2.0",
     # Notebooks and Quarto
     "jupyterlab>=4.2",
     "ipykernel>=6.29",
@@ -31,19 +39,16 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
 ]
-# Models for 04_models/ml (opt in with: uv sync --group ml)
-ml = [
-    "scikit-learn>=1.5",
-    "statsmodels>=0.14",
-]
+# Kept for older commands (uv sync --group ml); the model libraries are now core dependencies
+ml = []
 news = [
     "duckdb>=2.0.0",
     "huggingface-hub>=2.4.0",
-    # 01_data/fill_reuters_bodies.qmd: fetch archived pages and extract article text
+    # studies/news_corpus/fill_reuters_bodies.qmd: fetch archived pages and extract article text
     "requests>=2.32",
     "trafilatura>=2.0",
 ]
-# FinBERT sentiment and embeddings (03_features/finbert_score.py): uv sync --group news --group nlp
+# FinBERT sentiment and embeddings (src/gleams/features/finbert_score.py): uv sync --group news --group nlp
 nlp = [
     "torch>=2.3",
     "transformers>=4.44",
@@ -53,10 +58,13 @@ nlp = [
 requires = ["uv_build>=0.8,<0.13"]
 build-backend = "uv_build"
 
-# Installs src/gold in editable mode on `uv sync`, so `import gold` works
+[project.scripts]
+gleams = "gleams.cli:main"
+
+# Installs src/gleams in editable mode on `uv sync`, so `import gleams` works
 # from any notebook or script in the repo.
 [tool.uv.build-backend]
-module-name = "gold"
+module-name = "gleams"
 module-root = "src"
 
 [tool.uv]

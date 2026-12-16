@@ -1,16 +1,24 @@
-"""Checks on the shared engine, protocols and strategies. Run: uv run --group ml pytest"""
+"""Checks on the shared engine, protocols, signals and portfolios. Run: uv run pytest"""
+
+import re
+import warnings
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from gold.backtest.engine import decision_returns, strategy_returns
-from gold.backtest.ledger import self_test
-from gold.data.market import MarketData, load_prices
-from gold.models import registry
-from gold.validation.protocols import PROTOCOLS, WINDOWS, folds
+from gleams.backtest.engine import decision_returns, strategy_returns
+from gleams.backtest.ledger import self_test
+from gleams.data.market import MarketData, load_prices
+from gleams.evaluate.protocols import PROTOCOLS, WINDOWS, folds
+from gleams.paths import REPO_ROOT
+from gleams.portfolio import PORTFOLIO_DEFAULTS, portfolio
+from gleams.signals import GROUPS, KINDS, signal
 
+warnings.filterwarnings("ignore", message=".*feature_weights.*")
 PRICES = load_prices()
+TRAIN = pd.Series((PRICES.index >= pd.Timestamp("2005-03-01")) & (PRICES.index < pd.Timestamp("2017-01-01")),
+                  index=PRICES.index)
 
 
 def test_close_execution_matches_team_engine():
@@ -44,26 +52,71 @@ def test_folds(window, protocol):
             assert all(abs(a - b) > w.purge_years for a in train_years for b in test_years)
 
 
-def _price_strategies():
-    return [s for s in registry() if s.needs == ("prices",)]
+FAST_PRICE = [p for p in GROUPS["price"] if p not in ("arima", "top_detection")]
 
 
-@pytest.mark.parametrize("strategy", _price_strategies(), ids=lambda s: s.name)
-def test_no_look_ahead(strategy):
-    """Changing prices after a cut must not change any position decided before it."""
-    cut = pd.Timestamp("2018-01-02")
-    train = pd.Series((PRICES.index >= pd.Timestamp("2005-03-01")) & (PRICES.index < pd.Timestamp("2017-01-01")),
-                      index=PRICES.index)
-    base, _ = strategy.run(MarketData(PRICES.copy()), train)
+def _shocked(cut):
     shocked = PRICES.copy()
     later = shocked.index >= cut
     rng = np.random.default_rng(0)
-    shocked.loc[later, ["Open", "Close"]] *= np.exp(rng.normal(0, 0.03, (later.sum(), 1))).cumprod(axis=0)
+    mult = np.exp(rng.normal(0, 0.03, later.sum())).cumprod()
+    for c in ("Open", "High", "Low", "Close"):
+        shocked.loc[later, c] *= mult
     shocked["Close"] = shocked["Close"].round(2)
-    moved, _ = strategy.run(MarketData(shocked), train)
+    return shocked
+
+
+@pytest.mark.parametrize("preset", FAST_PRICE)
+def test_no_look_ahead(preset):
+    """Changing prices after a cut must not change any weight or score decided before it."""
+    s = signal(preset)
+    cut = pd.Timestamp("2018-01-02")
+    a = MarketData(PRICES.copy()); fa = s.fit(a, TRAIN)
+    b = MarketData(_shocked(cut)); fb = s.fit(b, TRAIN)
     before = PRICES.index < cut
-    pd.testing.assert_series_equal(base[before], moved[before])
-    assert base.between(0, 1).all()
+    pd.testing.assert_series_equal(s.position(a, fa)[before], s.position(b, fb)[before])
+    pd.testing.assert_series_equal(s.score(a, fa)[before], s.score(b, fb)[before])
+    assert s.position(a, fa).between(0, 1).all() and s.score(a, fa).between(-1, 1).all()
+
+
+@pytest.mark.parametrize("combine", ["equal", "inverse_vol", "factor", "regime"])
+def test_portfolio_fits_on_training_days_only(combine):
+    """Ensemble weights must not move when prices after the training period change."""
+    members = ["ma_vote", "v1_ewma", "ma_1_10"]
+    cut = pd.Timestamp("2017-01-01")
+    pa = portfolio(members, combine=combine)
+    wa, fa = pa.run(MarketData(PRICES.copy()), TRAIN)
+    wb, fb = pa.run(MarketData(_shocked(cut)), TRAIN)
+    assert fa.get("weights") == fb.get("weights")
+    before = PRICES.index < cut
+    pd.testing.assert_series_equal(wa[before], wb[before])
+    assert wa.between(0, 1).all()
+
+
+def test_vol_target_sizing_reproduces_v2():
+    """Always-long signal sized by vol target = Vanessa's V2 standalone weight."""
+    d = MarketData(PRICES.copy())
+    v2, _ = signal("v2_ewma").run(d, TRAIN)
+    port, _ = portfolio("buy_and_hold", sizing="vol_target").run(d, TRAIN)
+    pd.testing.assert_series_equal(v2, port, check_names=False)
+
+
+def test_parameters_are_validated():
+    with pytest.raises(TypeError):
+        signal("trend", windw=10)
+    with pytest.raises(TypeError):
+        portfolio("ma_vote", combne="factor")
+    assert signal("trend", rule="fixed", fast=5, slow=20).name == "MA 5-20"
+
+
+def test_parameters_doc_lists_every_setting():
+    """docs/parameters.md must mention every signal and portfolio parameter."""
+    doc = (REPO_ROOT / "docs" / "parameters.md").read_text()
+    names = set(PORTFOLIO_DEFAULTS)
+    for _, defaults in KINDS.values():
+        names |= set(defaults)
+    missing = [n for n in sorted(names) if not re.search(rf"`{n}`", doc)]
+    assert not missing, f"undocumented parameters: {missing}"
 
 
 def test_siyuan_executor():

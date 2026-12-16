@@ -1,0 +1,5 @@
+name: benchmark_recent
+description: Every signal preset on 2016 onward, three protocols, against buy and hold.
+evaluate: {window: recent}
+signals:
+  - group: all

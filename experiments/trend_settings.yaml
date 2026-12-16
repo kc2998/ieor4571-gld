@@ -1,0 +1,9 @@
+name: trend_settings
+description: A few moving average settings side by side, to see how much the choice matters.
+evaluate: {window: full, protocols: [walk_forward]}
+signals:
+  - {kind: trend, rule: fixed, fast: 1, slow: 10, name: MA 1-10}
+  - {kind: trend, rule: fixed, fast: 5, slow: 20, name: MA 5-20}
+  - {kind: trend, rule: fixed, fast: 50, slow: 200, name: MA 50-200}
+  - {kind: trend, rule: fixed, fast: 1, slow: 10, filter: band, filter_param: 0.01, name: MA 1-10 band 1%}
+  - ma_vote

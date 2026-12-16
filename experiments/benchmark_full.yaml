@@ -1,0 +1,5 @@
+name: benchmark_full
+description: Price signals on 2005 onward (the only ones with data that far back).
+evaluate: {window: full}
+signals:
+  - group: price

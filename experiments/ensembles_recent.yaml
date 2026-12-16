@@ -1,0 +1,14 @@
+name: ensembles_recent
+description: >
+  One member per family (trend, volatility, top detection, news, macro, time series,
+  cross-asset), combined four ways, plus the best single idea sized by volatility.
+  Members whose data is missing are dropped and listed in fits.csv.
+evaluate: {window: recent, protocols: [walk_forward, leave_one_year_out]}
+signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted]
+portfolios:
+  - {name: Trend sized by vol, signals: [ma_vote], sizing: vol_target}
+  - {name: Ensemble equal, signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted], combine: equal}
+  - {name: Ensemble inverse vol, signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted], combine: inverse_vol}
+  - {name: Ensemble factor, signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted], combine: factor, shrink: 0.5}
+  - {name: Ensemble regime, signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted], combine: regime, shrink: 0.5}
+  - {name: Ensemble factor sized by vol, signals: [ma_vote, v1_ewma, top_detection, news_event_sell, news_tone, macro_ma_macro, arima, xgboost_weighted], combine: factor, sizing: vol_target, drawdown_limit: 0.15}

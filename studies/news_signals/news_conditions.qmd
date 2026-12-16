@@ -1,0 +1,540 @@
+---
+title: "News as economic conditions around gold"
+subtitle: "Do gold and macro news describe GLD moves, and do they add anything beyond market prices?"
+date: 2026-12-03
+execute:
+  warning: false
+---
+
+## Purpose
+
+Sentiment alone mixes two things: what happened to gold, and what the economy looks like. This notebook builds a daily table of news *conditions* (tone, attention to each driver, Fed stance, news regimes) and asks three questions of each feature:
+
+1. **Describe:** does it line up with the GLD move of the day the stories were written about?
+2. **Beyond markets:** does it still matter after same day moves in real yields, the 2 year yield, breakevens, the dollar, the S&P 500 and VIX?
+3. **Lead:** does a slow version (5 or 20 day average, known at t) predict the next 5 or 20 days of GLD, after momentum and 20 day market changes?
+
+Exploration uses 2016 to 2024 only. 2025 to 2026 is held out and looked at once, in C10.
+
+## Timing (read this first)
+
+`trade_date` is the first GLD trading day on or after publication day + 1 (QC4: date only sources are assumed published after the close). So for news with `trade_date = t`:
+
+| Target | Window | Question |
+|---|---|---|
+| `r_desc` | close t-2 to close t-1 | the move the stories describe |
+| `r_next` | close t-1 to close t | first move after the news is known (needs a trade at the open) |
+| `f5`, `f20` | close t to close t+5 / t+20 | strictly tradable forward returns |
+
+Market controls (FRED, Yahoo) for day t-1 are known at t, matching `r_desc`.
+
+## Variable names
+
+**Tables in memory**
+
+| Name | What it holds |
+|---|---|
+| `a` | One row per story: tiers (`gold_core`, `fed_core`, `data_core`, `macro_mention`, `macro_any` = any of the three macro tiers), driver tags `drv_*`, scores `sent_h`, `sent_b`, `gold_tone` |
+| `D` | One row per GLD trading day: raw daily features (below) plus `period` |
+| `Z` | Same as `D`, every feature z scored within its period (1 = one standard deviation above that period's normal) |
+| `R` | Return targets and momentum controls per day (below) |
+| `CC`, `C20` | Market controls: same day changes, and 20 day changes (below) |
+| `S1`, `S2`, `S3` | Result tables of the screens in C3, C4, C5: one row per feature and test |
+| `PC`, `PCs`, `reg` | Daily embedding PCs, their 20 day trailing mean, and the regime label (C7) |
+
+**Daily news features (columns of `D` and `Z`)**
+
+| Name | Meaning | Example |
+|---|---|---|
+| `n_all`, `n_gold`, `n_fed`, `n_data`, `n_macro` | Story counts that day (all, core gold, Fed core, US data core, any macro) | 4 gold stories and 9 Fed stories |
+| `gold_tone` | Mean gold head score of core gold headlines: P(good for gold) minus P(bad), from -1 to +1 | "Gold shines on falling dollar" = +0.47 |
+| `gold_head`, `gold_body` | Mean raw FinBERT `sent` (positive minus negative) of gold headlines, of gold bodies | same headline, raw FinBERT = -0.55 |
+| `fed_head`, `fed_body` | Mean raw FinBERT `sent` of Fed core headlines, bodies | upbeat Fed coverage gives positive values |
+| `data_body` | Mean raw FinBERT `sent` of US data story bodies | a strong jobs report story is positive |
+| `macro_head`, `macro_body` | Same for all macro stories together | |
+| `att_<driver>` | Share of the day's gold stories citing a driver: `fed`, `dollar`, `geo` (geopolitics), `trade`, `inflation`, `disease`, `safe_haven`, `equities`, `data`, `physical` (jewelry, imports, central bank buying, ETF holdings, Indian or Chinese demand). Tags match the title plus the first 600 characters of the body | 2 of 4 gold stories mention the dollar: `att_dollar` = 0.5 |
+| `fed_stance` | (hawkish words minus dovish words) / (hawkish plus dovish) over the day's Fed stories (C8) | 3 hawkish, 1 dovish: +0.5 |
+| `tone_resid` | Gold tone left over after removing what the described move explains (C9) | bullish headlines on a flat day: positive |
+| `period` | Source period: `p1_atn` (to Mar 2020), `p2_2020` (Apr 2020 to Sep 2023), `p3_2023` (Oct 2023 on) | |
+
+**Transformations of a feature**
+
+| Name | Meaning |
+|---|---|
+| `ma5`, `ma20` | Trailing 5 or 20 day mean, known at t (the slow condition) |
+| `shock` | Today minus the trailing 20 day mean up to yesterday (how unusual today is) |
+
+**Returns and momentum (columns of `R`, log returns; tables show them in bp)**
+
+| Name | Window | Meaning |
+|---|---|---|
+| `r_desc` | close t-2 to close t-1 | The move the stories describe |
+| `r_next` | close t-1 to close t | First move after the news is usable |
+| `f1`, `f5`, `f20` | close t to close t+1 / t+5 / t+20 | Forward returns (tradable) |
+| `lag5`, `lag20` | the 5 / 20 trading days ending at t-1 | Gold momentum controls |
+
+**Market controls (FRED and Yahoo, values for day t-1, known at t)**
+
+| Name | Meaning |
+|---|---|
+| `d_tips` | Change in the 10 year TIPS real yield (percentage points) |
+| `d_ust2` | Change in the 2 year Treasury yield |
+| `d_bei` | Change in 10 year breakeven inflation |
+| `r_dxy`, `r_spx` | Log return of the dollar index, of the S&P 500 |
+| `d_vix`, `vix` | Change in VIX, VIX level |
+| `tips_20`, `ust2_20`, `bei_20`, `dxy_20`, `vix_20`, `spx_20` | The same series over the last 20 days |
+| `MKT1` | Same day controls used in "describe given markets" |
+| `FWD_CTRL` | Forward test controls: `r_desc`, `lag5`, `lag20`, the 20 day changes, `vix` |
+
+**Statistics in the tables**
+
+| Name | Meaning |
+|---|---|
+| `bp_per_sd` (or `bp`) | Slope: GLD basis points per one standard deviation of the feature |
+| `t` | Slope over its Newey-West standard error; about 2 or more is unlikely under no effect for a single test |
+| `p`, `q` | p value of one test; Benjamini-Hochberg q across the whole screen (share of false alarms expected among results at that level) |
+| `DEV`, `HO` | Masks: 2016 to 2024 (exploration), 2025 to 2026 (holdout) |
+
+## Roadmap
+
+| Step | Question | Output |
+|---|---|---|
+| C1 | Inputs and the gold head on every headline | `gold_tone` per article |
+| C2 | Daily condition table | `news_conditions_daily.parquet` |
+| C3 | Iteration 1: describe vs lead, no controls | t table, FDR |
+| C4 | Iteration 2: slow conditions and shocks | t table, FDR |
+| C5 | Iteration 3: after market controls | t table, FDR |
+| C6 | Robustness of forward survivors | non overlapping, by period, by year |
+| C7 | Branch: news regimes from embeddings | 6 regimes, profiles, forward test |
+| C8 | Branch: rules based Fed stance | validation vs 2y yield, gold test |
+| C9 | Branch: tone beyond the described move | underreaction test |
+| C10 | Holdout 2025 to 2026, one look | dev vs holdout table |
+
+## Decision log
+
+| Step | Decision | Why |
+|---|---|---|
+| C1 | Score gold tone with the gold head fit on all 10,570 labeled headlines (C = 0.01) | Chosen in `archive/gold_news_sentiment_plan.qmd` S3 (test macro F1 0.868 vs 0.766 for raw FinBERT) |
+| C2 | Days with no stories keep NaN tone; counts are 0 | A missing story is not neutral news |
+| C2 | z score every feature within three source periods (to Mar 2020, Apr 2020 to Sep 2023, Oct 2023 on) | Source mix changes at both breaks; levels across periods are not comparable |
+| C3 | Newey-West standard errors with lags = horizon; Benjamini-Hochberg FDR across each screen | Overlapping returns and many features |
+| C5 | Same day controls: d(TIPS 10y), d(2y), d(breakeven), dollar, S&P 500, d(VIX). Forward controls: r_desc, 5 and 20 day GLD momentum, 20 day changes of the same series, VIX level | A news feature is only worth having if prices do not already say it |
+| C7 | Cluster the 20 day mean of daily headline embeddings (gold and macro stories), demeaned within publication and period, PCA 20, k-means k = 6, fit on 2016 to 2024 | Daily clusters were weak (silhouette 0.07 to 0.11); conditions are slow; demeaning stops sources from becoming clusters |
+| C8 | Fed stance from word lists (hawkish minus dovish over hawkish plus dovish), title plus first 600 characters | Rules based and readable; FinBERT does not measure hawkish vs dovish |
+| C10 | Look at the holdout once, only for features that survived C5 and C6 | Keeps the holdout honest |
+
+## Setup
+
+```{python}
+# Setup: paths, inputs, and helpers shared by every step
+import glob
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import adjusted_rand_score, silhouette_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from statsmodels.stats.multitest import multipletests
+
+from gleams.features.news import load_articles
+from gleams.paths import PROCESSED, RAW, RAW_NEWS
+
+FB = PROCESSED / "finbert"
+DRV = ["drv_fed", "drv_dollar", "drv_geo", "drv_trade", "drv_inflation", "drv_disease",
+       "drv_safe_haven", "drv_equities", "drv_data", "drv_physical"]
+
+def fit(y, X, lags):
+    """OLS of y on X (constant added) with Newey-West standard errors; rows with any NaN dropped."""
+    d = pd.concat([y, X], axis=1).dropna()
+    m = sm.OLS(d.iloc[:, 0], sm.add_constant(d.iloc[:, 1:])).fit(cov_type="HAC", cov_kwds={"maxlags": lags})
+    return m, len(d)
+```
+
+## C1: inputs and the gold head
+
+*Example:* "Gold shines on falling dollar, yields" gets `gold_tone` = +0.47 (good for gold), while raw FinBERT gave `sent_h` = -0.55 because "falling" reads as bad news. C1 gives every headline a score that reads the gold direction.
+
+```{python}
+# C1a: articles (both periods), FinBERT scores and embeddings, GLD
+cols = ["article_id", "publication", "title", "trade_date", "gold_core", "fed_core", "data_core", "macro_mention", *DRV]
+a = load_articles(columns=cols)
+assert a["article_id"].is_unique
+hs = pd.read_parquet(FB / "headlines_scores.parquet"); He = np.load(FB / "headlines_emb.npy")
+bs = pd.read_parquet(FB / "bodies_scores.parquet")
+assert len(hs) == len(He)
+gld = pd.read_csv(RAW / "GLD_daily_2015_2026.csv", parse_dates=["Date"]).set_index("Date")
+gld["r"] = np.log(gld["Close"]).diff()
+print(f"{len(a):,} stories; GLD {gld.index.min():%Y-%m-%d} to {gld.index.max():%Y-%m-%d}")
+```
+
+**Result:** 49,638 stories; GLD from 2015-01-02 to 2026-11-11. News `trade_date` runs to 2026-11-20, so the last week of news has no GLD return yet.
+
+```{python}
+# C1b: fit the gold head on all labeled headlines (C = 0.01 from the sentiment notebook), apply to every headline.
+# gold_tone = P(positive) - P(negative) for gold's price.
+files = sorted((RAW_NEWS / "gold_headline_labels").rglob("*.parquet"))
+lab = pd.concat([pd.read_parquet(f).assign(split=f.name.split("-")[0]) for f in files], ignore_index=True)
+lab["id"] = lab["split"] + "_" + lab.groupby("split").cumcount().astype(str).str.zfill(5)
+ls = pd.read_parquet(FB / "labels_scores.parquet"); Le = np.load(FB / "labels_emb.npy").astype(np.float32)
+lab = lab.merge(ls[["id"]].assign(row=np.arange(len(ls))), on="id", validate="one_to_one")
+head = make_pipeline(StandardScaler(), LogisticRegression(C=0.01, max_iter=3000, class_weight="balanced"))
+head.fit(Le[lab["row"]], lab["Price Sentiment"].replace({"none": "neutral"}))
+pr = head.predict_proba(He.astype(np.float32)); cl = list(head.classes_)
+hs["gold_tone"] = pr[:, cl.index("positive")] - pr[:, cl.index("negative")]
+a = (a.merge(hs[["id", "sent", "gold_tone"]].rename(columns={"id": "article_id", "sent": "sent_h"}), on="article_id", how="left")
+      .merge(bs[["id", "sent"]].rename(columns={"id": "article_id", "sent": "sent_b"}), on="article_id", how="left"))
+a["macro_any"] = a["fed_core"] | a["data_core"] | a["macro_mention"]
+g = a[a["gold_core"]]
+print(f"corr gold head vs raw FinBERT on {len(g):,} gold headlines: {g['gold_tone'].corr(g['sent_h']):.3f}")
+g.sample(8, random_state=3)[["title", "sent_h", "gold_tone"]].round(2)
+```
+
+**Result:** on the 10,654 core gold headlines the head and raw FinBERT correlate 0.739. The head fixes the macro reading: "Gold shines on falling dollar yields global stimulus supports shares" goes from -0.55 (raw) to +0.47. It still slips on some Fed phrasing ("Gold falls on Fed rate hike prospects" gets +0.15), so it is better, not perfect.
+
+## C2: daily condition table
+
+*Example:* a day with 4 core gold stories, 2 of them citing the dollar, has `n_gold` = 4 and `att_dollar` = 0.5. If dollar attention in that period averages 0.3 with SD 0.2, the z score is +1.0. A day with no Fed story keeps `fed_head` as NaN rather than 0, because no news is not neutral news.
+
+```{python}
+# C2a: one row per GLD trading day from 2016-01-04. Counts per tier, tone of gold and macro stories
+# (head, raw headline, body), and attention = share of the day's gold stories citing each driver.
+def agg(d):
+    gc, fc, dc, mc = d[d.gold_core], d[d.fed_core], d[d.data_core], d[d.macro_any]
+    out = {"n_all": len(d), "n_gold": len(gc), "n_fed": len(fc), "n_data": len(dc), "n_macro": len(mc),
+           "gold_tone": gc.gold_tone.mean(), "gold_head": gc.sent_h.mean(), "gold_body": gc.sent_b.mean(),
+           "fed_head": fc.sent_h.mean(), "fed_body": fc.sent_b.mean(), "data_body": dc.sent_b.mean(),
+           "macro_head": mc.sent_h.mean(), "macro_body": mc.sent_b.mean()}
+    for c in DRV:
+        out["att_" + c[4:]] = gc[c].mean() if len(gc) else np.nan
+    return pd.Series(out)
+
+days = gld.index[gld.index >= "2016-01-04"]
+D = a.groupby("trade_date").apply(agg).reindex(days)
+for c in ["n_all", "n_gold", "n_fed", "n_data", "n_macro"]:
+    D[c] = D[c].fillna(0)                                            # no stories = count 0; tones stay NaN
+D["period"] = np.select([D.index < "2020-04-01", D.index < "2023-10-01"], ["p1_atn", "p2_2020"], "p3_2023")
+FEAT = [c for c in D.columns if c != "period"]
+Z = D.groupby("period")[FEAT].transform(lambda s: (s - s.mean()) / s.std())
+Z["period"] = D["period"]
+DEV = days < "2025-01-01"
+D.loc[DEV].groupby("period")[["gold_tone", "fed_body", "macro_body"]].apply(lambda x: x.notna().mean()).round(2)
+```
+
+**Result:** tone coverage (share of days with a value) is 1.00 for gold in the first two periods and 0.77 from Oct 2023 (the known 2023 to 2024 gap). Fed body tone covers 0.99, 0.82 and 0.78 of days.
+
+```{python}
+# C2b: return targets (log, in bp later) and momentum controls known at t
+R = pd.DataFrame(index=days)
+R["r_desc"] = gld["r"].shift(1).reindex(days)
+R["r_next"] = gld["r"].reindex(days)
+for h in (1, 5, 20):
+    R[f"f{h}"] = gld["r"][::-1].rolling(h).sum()[::-1].shift(-1).reindex(days)
+R["lag5"] = gld["r"].rolling(5).sum().shift(1).reindex(days)
+R["lag20"] = gld["r"].rolling(20).sum().shift(1).reindex(days)
+R.loc[DEV].describe().loc[["count", "mean", "std"]].mul([1, 1e4, 1e4], axis=0).round(1)
+```
+
+**Result:** targets line up with the timing table above; in 2016 to 2024 the daily GLD return has a standard deviation of about 90 bp, which is the scale for the bp per SD numbers below.
+
+## C3: iteration 1, describe vs lead
+
+*Example:* `gold_tone` on `r_desc` has `bp_per_sd` = 36.6 and t = 22: when gold headlines are 1 SD more bullish than usual, the day they describe was about 37 bp better than average, far beyond noise. The same feature has t near 0 under `f5`, so it says nothing about the next week.
+
+```{python}
+# C3: for each z feature, slope (bp of GLD per 1 SD) and Newey-West t on r_desc (no controls) and on
+# r_next / f5 / f20 (controls: r_desc and lag5). BH FDR across the whole screen.
+TARGETS = {"r_desc": 1, "r_next": 1, "f5": 5, "f20": 20}
+rows = []
+for f in FEAT:
+    for tgt, L in TARGETS.items():
+        ctrl = [] if tgt == "r_desc" else ["r_desc", "lag5"]
+        m, n = fit(R[tgt][DEV] * 1e4, pd.concat([Z[f]] + [R[c] for c in ctrl], axis=1)[DEV], L)
+        rows.append({"feature": f, "target": tgt, "bp_per_sd": m.params[f], "t": m.tvalues[f], "p": m.pvalues[f]})
+S1 = pd.DataFrame(rows); S1["q"] = multipletests(S1["p"], method="fdr_bh")[1]
+tab = S1.pivot(index="feature", columns="target", values="t").round(1)[list(TARGETS)]
+tab["bp_desc"] = S1[S1.target == "r_desc"].set_index("feature")["bp_per_sd"].round(1)
+tab.sort_values("r_desc")
+```
+
+**Result:** news describes the move strongly and predicts almost nothing.
+
+* Gold tone (head) is the best describer: 36.6 bp per SD, t = 22.1. Gold body tone (t = 20.4) beats the raw headline (t = 15.4), so bodies of *gold* stories do carry gold's direction once compared within their own scale.
+* Fed headline tone runs the other way: upbeat Fed and economy news goes with gold down days (-9.3 bp per SD, t = -5.3).
+* Attention to geopolitics, safe haven and inflation rises on up days (t 2.5 to 2.9); the overall story count does too (t = 3.1).
+* Nothing reaches FDR q < 0.10 for `r_next` or `f5`; only dollar attention for `f20` (t = -2.5, q = 0.10).
+
+## C4: iteration 2, slow conditions and shocks
+
+*Example:* dollar attention normally sits near 0.2. If it has averaged 0.5 over the last 20 days, `att_dollar` `ma20` is high, and we ask whether GLD does worse over the next 5 or 20 days. If today alone jumps to 0.8 against that 0.5 average, the `shock` is large, and we ask whether it lines up with today's move.
+
+```{python}
+# C4: conditions move slowly. ma5 / ma20 = trailing averages known at t, tested on f5 / f20;
+# shock = today minus the trailing 20 day average, tested on r_desc / r_next.
+CORE = ["gold_tone", "gold_body", "fed_head", "fed_body", "macro_head", "macro_body", "data_body",
+        "att_fed", "att_dollar", "att_geo", "att_inflation", "att_safe_haven", "att_equities", "att_data",
+        "att_trade", "att_disease", "n_gold", "n_fed", "n_all"]
+rows = []
+for f in CORE:
+    zf = Z[f]
+    variants = {"ma5": zf.rolling(5, min_periods=3).mean(), "ma20": zf.rolling(20, min_periods=10).mean(),
+                "shock": zf - zf.rolling(20, min_periods=10).mean().shift(1)}
+    for v, x in variants.items():
+        for tgt, L in ({"r_desc": 1, "r_next": 1} if v == "shock" else {"f5": 5, "f20": 20}).items():
+            ctrl = [] if tgt == "r_desc" else ["r_desc", "lag5"]
+            m, n = fit(R[tgt][DEV] * 1e4, pd.concat([x.rename("x")] + [R[c] for c in ctrl], axis=1)[DEV], L)
+            rows.append({"feature": f, "variant": v, "target": tgt, "bp": m.params["x"], "t": m.tvalues["x"], "p": m.pvalues["x"]})
+S2 = pd.DataFrame(rows); S2["q"] = multipletests(S2["p"], method="fdr_bh")[1]
+S2[S2.q < 0.20].sort_values("p").round(3)
+```
+
+**Result:** shocks repeat C3 (gold tone and Fed headline tone describe the move; nothing for `r_next`). Slow attention starts to lead: 20 day Fed story count leads f20 (t = 3.2, q = 0.03), 20 day equity attention leads f20 (t = 3.1), 5 day dollar attention leads f20 with the opposite sign (t = -2.8). Slow *tone* leads nothing.
+
+## C5: iteration 3, after market controls
+
+*Example:* on a hawkish day the real yield rises 10 bp, the dollar firms, gold falls and Fed headlines sound upbeat about the economy. Fed tone and gold move together only because both follow yields. With `d_tips` and `r_dxy` in the regression, `fed_head` has nothing left to explain. C5 asks this of every feature: what does the news say that prices do not?
+
+```{python}
+# C5a: market controls aligned to GLD days. FRED and Yahoo values for day t-1 are known at t.
+mc = pd.read_csv(RAW / "market_controls.csv", parse_dates=["date"]).set_index("date")
+M = mc.reindex(mc.index.union(gld.index)).ffill(limit=3).reindex(gld.index)
+Cd = pd.DataFrame({"d_tips": M.tips10.diff(), "d_ust2": M.ust2.diff(), "d_bei": M.bei10.diff(),
+                   "r_dxy": np.log(M.dxy).diff(), "r_spx": np.log(M.spx).diff(), "d_vix": M.vix.diff(),
+                   "vix": M.vix, "tips": M.tips10})
+CC = Cd.shift(1).reindex(days)                                         # same day as r_desc
+C20 = pd.DataFrame({"tips_20": M.tips10.diff(20), "ust2_20": M.ust2.diff(20), "bei_20": M.bei10.diff(20),
+                    "dxy_20": np.log(M.dxy).diff(20), "vix_20": M.vix.diff(20),
+                    "spx_20": np.log(M.spx).diff(20)}).shift(1).reindex(days)
+MKT1 = ["d_tips", "d_ust2", "d_bei", "r_dxy", "r_spx", "d_vix"]
+FWD_CTRL = pd.concat([R[["r_desc", "lag5", "lag20"]], C20, CC[["vix"]]], axis=1)
+mk, _ = fit(R["r_desc"][DEV] * 1e4, CC.loc[DEV, MKT1], 1)
+print(f"markets explain R2 = {mk.rsquared:.3f} of the described gold move; t:", mk.tvalues.round(1).to_dict())
+```
+
+**Result:** same day markets explain 31% of the described GLD move, almost all through real yields (t = -6.6) and the dollar (t = -11.5).
+
+```{python}
+# C5b: describe with same day market controls; lead with momentum, 20 day market changes and VIX
+rows = []
+for f in CORE:
+    zf = Z[f]
+    m, n = fit(R["r_desc"][DEV] * 1e4, pd.concat([zf.rename("x"), CC[MKT1]], axis=1)[DEV], 1)
+    rows.append({"feature": f, "test": "describe | mkts", "bp": m.params["x"], "t": m.tvalues["x"], "p": m.pvalues["x"]})
+    for v, w, tgt in [("ma5", 5, "f5"), ("ma20", 20, "f20"), ("ma20", 20, "f5")]:
+        x = zf.rolling(w, min_periods=w // 2).mean().rename("x")
+        m, n = fit(R[tgt][DEV] * 1e4, pd.concat([x, FWD_CTRL], axis=1)[DEV], int(tgt[1:]))
+        rows.append({"feature": f, "test": f"{v}->{tgt} | mkts", "bp": m.params["x"], "t": m.tvalues["x"], "p": m.pvalues["x"]})
+S3 = pd.DataFrame(rows); S3["q"] = multipletests(S3["p"], method="fdr_bh")[1]
+S3.pivot(index="feature", columns="test", values="t").round(1)
+```
+
+**Result:**
+
+* **Fed tone was only echoing markets.** Fed headline tone goes from t = -5.3 to -0.9 once yields and the dollar are in; macro tone likewise disappears.
+* **Gold tone still describes** (t = 16.8): the gold report states the move itself, so this is description, not information.
+* **Attention survives.** Geopolitics (t = 3.1), inflation (2.6) and safe haven (2.5) attention still go with up days after controls: news says *why*, which prices alone do not.
+* **Forward survivors** (q < 0.10): 20 day dollar attention predicts lower f5 (-48.8 bp per SD, t = -3.2), 20 day equity attention predicts higher f20 (t = 3.2) and f5 (t = 2.8), 20 day data attention higher f5 (t = 2.8), 20 day Fed story count higher f20 (t = 2.6).
+
+## C6: robustness of the forward survivors
+
+*Example:* each 20 day return shares 19 days with the next one, so about 2,250 daily `f20` values in 2016 to 2024 hold only about 113 separate windows. `nonovl_0`, `nonovl_5`, ... keep every 20th day, starting on different days, so no day is counted twice. If t holds there, overlap was not inflating it. Columns `p1_atn` to `p3_2023` repeat the test in each source period; `years_same_sign` counts years where the correlation has the full sample's sign.
+
+```{python}
+# C6: non overlapping samples (every h-th day, several phases), each source period, and sign by year
+CAND = [("att_dollar", 20, "f5"), ("att_equities", 20, "f20"), ("att_equities", 20, "f5"),
+        ("att_data", 20, "f5"), ("n_fed", 20, "f20"), ("att_fed", 20, "f20")]
+out = []
+for f, w, tgt in CAND:
+    x = Z[f].rolling(w, min_periods=w // 2).mean().rename("x"); h = int(tgt[1:])
+    full = pd.concat([R[tgt] * 1e4, x, FWD_CTRL, Z["period"]], axis=1)[DEV].dropna()
+    res = {"cand": f"{f} ma{w}->{tgt}"}
+    for off in range(0, h, max(h // 4, 1)):
+        d = full.iloc[off::h]
+        res[f"nonovl_{off}"] = round(sm.OLS(d[tgt], sm.add_constant(d.drop(columns=[tgt, "period"]))).fit().tvalues["x"], 1)
+    for per, d in full.groupby("period"):
+        m = sm.OLS(d[tgt], sm.add_constant(d.drop(columns=[tgt, "period"]))).fit(cov_type="HAC", cov_kwds={"maxlags": h})
+        res[per] = round(m.tvalues["x"], 1)
+    yr = full.groupby(full.index.year).apply(lambda d: np.corrcoef(d["x"], d[tgt])[0, 1])
+    res["years_same_sign"] = f"{(np.sign(yr) == np.sign(full[['x', tgt]].corr().iloc[0, 1])).sum()}/{len(yr)}"
+    out.append(res)
+pd.DataFrame(out).set_index("cand")
+```
+
+**Result:** two candidates hold up best, both on f5.
+
+* Dollar attention: t between -2.2 and -2.7 in every non overlapping phase and negative in all three periods, but only 5 of 9 years share the sign.
+* Data attention: t 2.2 to 2.7 non overlapping, 8 of 9 years, positive in the first two periods but not from Oct 2023 (t = -0.2).
+* Equity attention on f5 is consistent but weaker (t 1.8 to 2.3). The f20 versions and Fed coverage are less stable (non overlapping t 0.6 to 2.6).
+
+## C7: branch, news regimes from embeddings
+
+*Example:* a few weeks where most headlines discuss rate hikes, yields and the Fed fall into one regime; weeks dominated by virus cases and safe haven buying fall into another. We then label each regime from its typical headlines and ask whether gold behaves differently in the 5 or 20 days after it, once markets are controlled for.
+
+```{python}
+# C7a: daily embedding of gold and macro headlines. Demean within (publication, period), average per day,
+# PCA(20) fit on dev days, then the trailing 20 day mean of the PCs (regimes should be slow).
+hs_idx = pd.Series(np.arange(len(hs)), index=hs["id"])
+sel = a[a["gold_core"] | a["macro_any"]].copy()
+X = He[hs_idx.reindex(sel["article_id"]).to_numpy()].astype(np.float32)
+grp = (sel["publication"] + "|" + sel["period"]).to_numpy()
+for gname in np.unique(grp):
+    X[grp == gname] -= X[grp == gname].mean(0)
+emb_d = pd.DataFrame(X, index=sel["trade_date"].to_numpy()).groupby(level=0).mean().reindex(days)
+ok = emb_d.notna().all(axis=1)
+pca = PCA(20, random_state=0).fit(emb_d[ok & DEV])
+PC = pd.DataFrame(pca.transform(emb_d[ok]), index=emb_d.index[ok])
+print(f"variance explained by 20 PCs: {pca.explained_variance_ratio_.sum():.3f}")
+for k in (4, 6, 8, 10):                                                  # daily (unsmoothed) clusters, for reference
+    lab_k = KMeans(k, n_init=10, random_state=0).fit_predict(PC[DEV[ok]])
+    print(k, "daily silhouette", round(silhouette_score(PC[DEV[ok]], lab_k, sample_size=1500, random_state=0), 3))
+PCs = PC.reindex(days).rolling(20, min_periods=10).mean()
+okk = PCs.notna().all(axis=1); dv = okk & DEV
+K = 6
+kms = [KMeans(K, n_init=10, random_state=s).fit(PCs[dv]) for s in range(5)]
+km = kms[0]
+reg = pd.Series(km.predict(PCs[okk]), index=PCs.index[okk]).reindex(days)
+runs = (reg[dv] != reg[dv].shift()).cumsum()
+print("ARI across seeds:", [round(adjusted_rand_score(kms[0].labels_, k_.labels_), 2) for k_ in kms[1:]],
+      "| mean run length:", round(reg[dv].groupby(runs).size().mean(), 1), "days")
+```
+
+**Result:** daily news does not form clean clusters (silhouette 0.107 at k = 4, falling to 0.069 at k = 10), so regimes are built from the 20 day trailing mean. On that, k = 6 is stable across seeds (ARI 0.98 to 1.00) and regimes last 16.3 days on average.
+
+```{python}
+# C7b: what each regime is about (drivers, markets, typical headlines) and how many separate episodes it has
+prof = pd.concat([reg.rename("reg"), D[["n_fed", "n_gold"]], Z[[c for c in Z if c.startswith("att_")]],
+                  CC[["vix", "tips"]], C20[["tips_20"]], (C20["dxy_20"] * 100).rename("dxy_20_pct"),
+                  R[["f5", "f20"]] * 1e4], axis=1)[dv]
+tab = prof.groupby("reg").mean().round(2); tab.insert(0, "days", prof.groupby("reg").size())
+ep = reg[dv].groupby(runs).agg(["first", "size"])
+tab["episodes_20d+"] = ep[ep["size"] >= 20].groupby("first").size()
+tab["years_40d+"] = prof.groupby("reg").apply(lambda d: ",".join(str(y) for y, n in d.index.year.value_counts().sort_index().items() if n > 40))
+dist = pd.DataFrame(km.transform(PCs[dv]), index=PCs.index[dv])
+for k in range(K):
+    near = dist[k][reg[dv] == k].nsmallest(5).index
+    hl = a[a["trade_date"].isin(near) & (a["fed_core"] | a["gold_core"])]["title"].str.replace(r"^[A-Z ]+-", "", regex=True)
+    print(f"--- regime {k}\n   " + "\n   ".join(hl.sample(min(6, len(hl)), random_state=0)))
+tab.T
+```
+
+**Result:** the regimes read as economic conditions:
+
+| Regime | Reading (typical headlines) | Days | Episodes of 20+ days | VIX | Years with 40+ days |
+|---|---|---|---|---|---|
+| 0 | Fed tightening and rates market | 587 | 9 | 20.7 | 2017 to 2019, 2021 to 2022 |
+| 1 | Fed caution, data watching | 455 | 8 | 15.6 | 2016, 2017, 2019, 2023 |
+| 2 | Rising yields plus geopolitics (North Korea, trade) | 368 | 6 | 14.3 | 2017 to 2018 |
+| 3 | Stimulus and reflation | 161 | 1 | 24.2 | 2020 to 2021 only |
+| 4 | Fed policy risk, high real yields | 540 | 5 | 15.4 | 2016, 2023, 2024 |
+| 5 | COVID shock, safe haven | 144 | 1 | 33.6 | 2020 only |
+
+Regimes 3 and 5 are single episodes, so they are eras rather than recurring states.
+
+```{python}
+# C7c: do regimes lead gold beyond markets? f5 / f20 on regime dummies (baseline: regime 2) plus forward controls
+dums = pd.get_dummies(reg, prefix="reg", dtype=float).drop(columns="reg_2.0")
+for tgt in ["f5", "f20"]:
+    d = pd.concat([R[tgt] * 1e4, dums, FWD_CTRL], axis=1)[dv].dropna()
+    m = sm.OLS(d[tgt], sm.add_constant(d.drop(columns=tgt))).fit(cov_type="HAC", cov_kwds={"maxlags": int(tgt[1:])})
+    rc = [c for c in d if c.startswith("reg_")]
+    print(tgt, "regime t:", m.tvalues[rc].round(1).to_dict(), "| joint p:", round(float(m.f_test(" = ".join(rc) + " = 0").pvalue), 3))
+```
+
+**Result:** raw f20 differs a lot by regime (COVID +239 bp, Fed policy risk +141 bp, stimulus -70 bp), but after market controls no regime is significant (joint p = 0.10 for f5, 0.17 for f20). Regimes describe conditions well; prices already carry their forecasting content.
+
+## C8: branch, rules based Fed stance
+
+*Example:* "Fed signals more rate hikes as inflation stays hot" has one hawkish match ("rate hikes") and no dovish match, so it scores +1. A day with 3 hawkish and 1 dovish match scores (3 - 1) / (3 + 1) = +0.5. If the measure is right, a hawkish run of days should come with a rising 2 year yield.
+
+```{python}
+# C8: hawkish and dovish word counts on Fed core stories (title + first 600 characters of body).
+# Daily stance = (hawk - dove) / (hawk + dove). Validate against the 2y yield, then test on gold.
+HAWK = (r"\b(rate hikes?|hikes? rates?|hiking|raise rates|raising rates|rate increases?|tighten\w*|hawk\w*|taper\w*|"
+        r"higher for longer|shrink\w* (?:the |its )?balance sheet|quantitative tightening|inflation (?:fight|battle)|overheat\w*)\b")
+DOVE = (r"\b(rate cuts?|cuts? rates?|cutting rates|lower rates|eas(?:e|ing) (?:policy|rates)|dovish\w*|doves?|accommodat\w*|"
+        r"stimulus|quantitative easing|bond[- ]buying|asset purchases|pause\w*|on hold|patient|slowdown|recession)\b")
+fed = load_articles(columns=["article_id", "title", "article_clean", "fed_core"])
+fed = fed[fed["fed_core"]]
+t600 = (fed["title"].fillna("") + " " + fed["article_clean"].fillna("").str[:600]).str.lower()
+F = pd.DataFrame({"trade_date": fed["trade_date"], "hawk": t600.str.count(HAWK), "dove": t600.str.count(DOVE)})
+print(f"Fed stories with any stance word: {((F.hawk + F.dove) > 0).mean():.3f}")
+dd = F.groupby("trade_date")[["hawk", "dove"]].sum().reindex(days)
+D["fed_stance"] = (dd["hawk"] - dd["dove"]) / (dd["hawk"] + dd["dove"]).replace(0, np.nan)
+Z["fed_stance"] = D.groupby("period")["fed_stance"].transform(lambda s: (s - s.mean()) / s.std())
+st20 = Z["fed_stance"].rolling(20, min_periods=10).mean()
+v = pd.concat([st20, C20["ust2_20"]], axis=1)[DEV].dropna()
+print(f"same day corr with d(2y): {pd.concat([Z.fed_stance, CC.d_ust2], axis=1)[DEV].corr().iloc[0, 1]:.3f} | "
+      f"20 day stance vs 20 day change in 2y: {v.corr().iloc[0, 1]:.3f}")
+print("by year:", v.groupby(v.index.year).corr().xs("ust2_20", level=1)["fed_stance"].round(2).to_dict())
+for name, x, tgt, ctrl, L in [("describe | mkts", Z.fed_stance, "r_desc", CC[MKT1], 1),
+                              ("ma20->f20 | mkts", st20, "f20", FWD_CTRL, 20), ("ma20->f5 | mkts", st20, "f5", FWD_CTRL, 5)]:
+    m, n = fit(R[tgt][DEV] * 1e4, pd.concat([x.rename("x"), ctrl], axis=1)[DEV], L)
+    print(f"{name:18s} bp/SD {m.params['x']:7.1f}  t {m.tvalues['x']:5.1f}  n {n}")
+```
+
+**Result:** 46% of Fed stories contain a stance word. Day to day the stance is noisy (corr 0.074 with the 2y change), but its 20 day mean tracks the 20 day change in the 2y yield (corr 0.34; positive in 7 of 9 years, negative in 2019 and 2023, both turning points). So it measures policy direction. For gold it adds nothing beyond markets (t = 0.6 describe, -1.0 for f20, -0.7 for f5): the 2y yield already prices the stance.
+
+## C9: branch, gold tone beyond the described move
+
+*Example:* GLD rose only 0.1%, but the gold headlines read strongly bullish ("Gold rallies as..."). A 0.1% move predicts only mild tone, so `tone_resid` is large and positive. If traders underreact to news, GLD should keep rising in the days after.
+
+```{python}
+# C9: underreaction test. The part of gold tone not explained by r_desc; does it lead?
+d0 = pd.concat([Z["gold_tone"], R["r_desc"]], axis=1)[DEV].dropna()
+b = np.polyfit(d0["r_desc"], d0["gold_tone"], 1)
+Z["tone_resid"] = Z["gold_tone"] - np.polyval(b, R["r_desc"])
+print(f"R2 of gold tone on r_desc: {d0.corr().iloc[0, 1] ** 2:.3f}")
+for name, x, tgt, L in [("resid->r_next", Z.tone_resid, "r_next", 1), ("resid->f5", Z.tone_resid, "f5", 5),
+                        ("resid ma5->f5", Z.tone_resid.rolling(5, min_periods=3).mean(), "f5", 5),
+                        ("resid ma20->f20", Z.tone_resid.rolling(20, min_periods=10).mean(), "f20", 20)]:
+    m, n = fit(R[tgt][DEV] * 1e4, pd.concat([x.rename("x"), FWD_CTRL], axis=1)[DEV], L)
+    print(f"{name:16s} bp/SD {m.params['x']:6.1f}  t {m.tvalues['x']:5.1f}")
+```
+
+**Result:** r_desc explains 17% of gold tone. The rest (news more bullish or bearish than the move) predicts nothing (|t| at most 0.9). No sign of underreaction to gold news.
+
+## C10: holdout 2025 to 2026, one look
+
+*Example:* `att_dollar` `ma20` on `f5` had `bp_per_sd` = -48.8 and t = -3.2 in 2016 to 2024. In 2025 to 2026 it is -79.8 with t = -0.9: same sign, but a sample about one fifth the size gives a smaller t even for the same effect.
+
+```{python}
+# C10: same specs and controls on the held out sample. z scores of the last period include holdout days
+# (scaling only), so this is a mild look ahead in units, not in signs.
+HO = ~DEV
+res = []
+for f, w, tgt in [("att_dollar", 20, "f5"), ("att_data", 20, "f5"), ("att_equities", 20, "f5"), ("n_fed", 20, "f20")]:
+    x = Z[f].rolling(w, min_periods=w // 2).mean().rename("x")
+    for nm, mask in [("dev 2016-24", DEV), ("holdout 2025-26", HO)]:
+        m, n = fit(R[tgt][mask] * 1e4, pd.concat([x, FWD_CTRL], axis=1)[mask], int(tgt[1:]))
+        res.append({"cand": f"{f} ma{w}->{tgt}", "sample": nm, "bp_per_sd": round(m.params["x"], 1), "t": round(m.tvalues["x"], 2), "n": n})
+pd.DataFrame(res).pivot(index="cand", columns="sample", values=["bp_per_sd", "t"])
+```
+
+**Result:** all four keep their sign in 2025 to 2026, with larger effects. Only Fed coverage is significant alone (+425 bp per SD on f20, t = 3.36), and that year combined a cutting cycle with a large gold rally, so one episode may drive it. Dollar (t = -0.88), data (1.41) and equity attention (0.98) agree in sign but the holdout is too short to confirm them.
+
+## Save the daily table
+
+*Example:* in the saved file, `att_dollar` is the raw share, `z_att_dollar` its z score, and `regime` the C7 label (0 to 5; NaN until the 20 day window fills).
+
+```{python}
+# Save: daily features (raw and z scored), Fed stance and regime, for the forecasting notebooks
+outp = PROCESSED / "news_conditions_daily.parquet"
+save = D.join(Z.drop(columns="period").add_prefix("z_")).assign(regime=reg)
+save.index.name = "trade_date"
+save.to_parquet(outp)
+print(f"saved {save.shape} -> {outp}")
+```
+
+**Result:** one row per GLD day from 2016-01-04, raw and z scored versions of every feature, plus `fed_stance` and `regime`.
+
+## Summary
+
+* **News is mostly a description of the day.** Gold tone explains the move it reports (t = 22), Fed and macro tone run the opposite way (t = -5), but once real yields and the dollar are controlled for, macro tone is gone. Gold tone remains only because the gold report states the move.
+* **Attention carries information prices do not.** The share of gold stories citing geopolitics, inflation or safe haven demand rises on up days beyond what markets explain.
+* **Forward signals are weak but consistent.** Twenty day attention to the dollar (negative) and to economic data and equities (positive) lead the next 5 days of GLD (t about 2.8 to 3.2 in sample, same sign out of sample, not significant out of sample).
+* **Regimes and Fed stance describe conditions well but add no forecast beyond markets.**
+
+Next: carry `att_dollar`, `att_data`, `att_equities`, `n_fed` (20 day means) and the regimes into the walk forward forecasting step as candidate features, judged against the momentum plus markets baseline.

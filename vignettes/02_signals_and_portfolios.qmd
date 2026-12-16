@@ -1,0 +1,108 @@
+---
+title: "GLEAMS 2: every method, and sizing"
+subtitle: "The signal suite, signal quality, volatility sizing, risk limits, tearsheets"
+format:
+  html:
+    toc: true
+---
+
+```{python}
+import warnings
+warnings.filterwarnings("ignore")
+import pandas as pd
+import gleams as gl
+pd.set_option("display.width", 160)
+data = gl.load()
+```
+
+## 1. The suite
+
+Each preset is one teammate's published configuration.
+
+```{python}
+gl.list_signals()
+```
+
+Groups make it easy to run many at once: `"fast"` is every preset except the slow ARIMA
+and top model; `"all"` includes them (ARIMA forecasts take a few minutes the first time,
+then come from a cache).
+
+```{python}
+suite = gl.suite("fast")
+bench = gl.benchmark(suite, data, window="recent", spa_reps=500)
+bench.table("walk_forward")
+```
+
+Strategies whose data is missing (for example Siyuan's macro features before his file is
+added) are listed, not run:
+
+```{python}
+bench.skipped
+```
+
+## 2. Is there information before trading?
+
+Signal quality measures how well each score lines up with GLD's next returns, before costs
+or sizing. `corr_5` is the rank correlation with the next five sessions' return; `hit_5` is
+how often the score's sign matches it. A coin flip gives a correlation near 0 and a hit
+rate near 0.5 (a bit above it for gold, which rose more often than it fell).
+
+```{python}
+q = bench.quality
+q[q.protocol == "walk_forward"].sort_values("corr_5", ascending=False).round(3)
+```
+
+## 3. Is any edge more than luck?
+
+With many strategies, one will look good by chance. Hansen's SPA test asks whether the
+best of them beats buy and hold after accounting for how many were tried. A p-value above
+0.10 means no.
+
+```{python}
+bench.spa.round(3)
+```
+
+```{python}
+fig = gl.plot.sharpe_vs_buy_and_hold(bench)
+```
+
+## 4. Sizing by volatility
+
+A portfolio turns a signal's score into a weight. `sizing="vol_target"` holds
+min(cap, target vol / forecast vol) when the signal is long. Toy example: with a 15%
+target and a 20% forecast, the weight is 0.75.
+
+```{python}
+vote = gl.signal("ma_vote")
+sized = gl.portfolio(vote, sizing="vol_target", vol_target=0.15, name="MA vote, 15% vol")
+plain = gl.portfolio(vote, name="MA vote")
+res = gl.benchmark([plain, sized], data, protocols=["walk_forward"], spa_reps=0, verbose=False)
+res.table()
+```
+
+## 5. Risk limits
+
+Risk limits act last. Here a drawdown limit moves to cash for 20 sessions whenever the
+strategy falls 10% from its peak.
+
+```{python}
+guarded = gl.portfolio(vote, sizing="vol_target", vol_target=0.15, drawdown_limit=0.10,
+                       name="MA vote, 15% vol, 10% stop")
+res = gl.benchmark([sized, guarded], data, protocols=["walk_forward"], spa_reps=0, verbose=False)
+res.table()
+```
+
+## 6. One page per strategy
+
+```{python}
+fig = gl.tearsheet(res, "MA vote, 15% vol", "walk_forward")
+```
+
+## 7. Return beyond holding gold
+
+`gl.attribution` regresses each strategy's daily return on GLD's. Beta near the average
+weight and alpha near zero mean the strategy mostly rides gold.
+
+```{python}
+gl.attribution(bench, "walk_forward").round(3)
+```

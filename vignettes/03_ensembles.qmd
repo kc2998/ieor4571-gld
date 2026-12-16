@@ -1,0 +1,90 @@
+---
+title: "GLEAMS 3: ensembles"
+subtitle: "Combining every member's signal into one GLD weight, honestly"
+format:
+  html:
+    toc: true
+---
+
+```{python}
+import json
+import warnings
+warnings.filterwarnings("ignore")
+import pandas as pd
+import gleams as gl
+pd.set_option("display.width", 160)
+data = gl.load()
+```
+
+## 1. The members
+
+One signal per family: trend, volatility, top detection, news events, news tone, macro,
+time series and cross-asset. Any member without data (Siyuan's macro rule until his file
+is added) is dropped and recorded.
+
+```{python}
+members = gl.suite(["ma_vote", "v1_ewma", "top_detection", "news_event_sell", "news_tone",
+                    "macro_ma_macro", "arima", "xgboost_weighted"])
+[m.name for m in members]
+```
+
+## 2. Four ways to combine
+
+Each member gives a daily score in [-1, 1]. Toy example with three members scoring
++1, -0.5 and +0.2:
+
+- **equal:** (1 - 0.5 + 0.2) / 3 = 0.23, so hold GLD.
+- **inverse_vol:** members whose own returns were calmer on the training days count more.
+- **factor:** a regression of the next return on the scores sets the weights; a member
+  whose score never predicted anything gets 0.
+- **regime:** separate factor weights for calm and volatile markets.
+
+The factor and regime weights are **stacked**: each member is refit on the earlier 70% of
+the training days, and the weights are learned from its scores on the remaining 30%, which
+it did not see. Without this, a member that memorizes its training data looks perfect and
+takes most of the weight.
+
+```{python}
+ensembles = [gl.portfolio(members, combine=c, name=f"Ensemble {c}")
+             for c in ("equal", "inverse_vol", "factor", "regime")]
+res = gl.benchmark(members + ensembles, data, window="recent",
+                   protocols=["walk_forward", "leave_one_year_out"], spa_reps=500)
+res.table("walk_forward")
+```
+
+## 3. What the factor ensemble leans on
+
+Weights are refit in every fold. Stable weights would mean a reliable combination;
+weights that jump between members each year mean the data cannot tell them apart.
+
+```{python}
+f = res.fits[(res.fits.strategy == "Ensemble factor") & (res.fits.protocol == "walk_forward")]
+w = pd.DataFrame([json.loads(x) for x in f.weights], index=f.fold)
+w.round(2)
+```
+
+```{python}
+fig = w.plot.area(figsize=(8, 3.5), ylim=(0, 1), title="Factor ensemble weights by test year").figure
+```
+
+## 4. Is the ensemble better than its parts, or than gold?
+
+```{python}
+res.spa.round(3)
+```
+
+```{python}
+fig = gl.plot.sharpe_vs_buy_and_hold(res)
+```
+
+## 5. The same run from a file
+
+`experiments/ensembles_recent.yaml` defines this comparison. Running it saves every table
+plus a record of the code version and data used:
+
+```{python}
+#| eval: false
+gl.run_experiment("experiments/ensembles_recent.yaml")
+```
+
+or from the shell: `uv run gleams run experiments/ensembles_recent.yaml`.

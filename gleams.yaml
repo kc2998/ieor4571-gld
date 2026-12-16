@@ -1,0 +1,15 @@
+# GLEAMS settings. Every key is optional; anything left out uses the default in
+# src/gleams/config.py. Full list with explanations: docs/parameters.md
+
+evaluate:
+  window: recent          # full (2005 on, price signals) | recent (2016 on, every signal)
+  protocols: all          # or a list: [single_split, walk_forward, leave_one_year_out]
+  execution: open         # open: fill at the next open | close: fill at today's close
+  cost_bp: 5              # one-way cost per unit change in weight
+  spa_reps: 2000          # bootstrap draws for the SPA test (0 = skip)
+
+windows:
+  full:   {start: "2005-03-01", split: "2017-01-01", first_walk_forward_year: 2009, first_loyo_year: 2009, purge_years: 1}
+  recent: {start: "2016-01-01", split: "2022-01-01", first_walk_forward_year: 2019, first_loyo_year: 2016, purge_years: 1}
+
+cache: true               # keep ARIMA forecasts and the top model in data/interim/cache/
