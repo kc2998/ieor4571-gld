@@ -1,15 +1,16 @@
 ---
-title: "GLEAMS vignette 1: a single signal from data to result"
-subtitle: "Data loading, out of sample evaluation and parameter changes for one trading rule"
+title: "GLEAMS vignette 1: getting started"
+subtitle: "Data, the team's main strategies, out of sample evaluation and parameter changes"
 format:
   html:
     toc: true
     code-fold: false
 ---
 
-This vignette follows one strategy, the moving average vote, from raw prices to an out of
-sample result. It uses only the GLD price file that is tracked in the repository and runs
-in under a minute.
+This vignette loads the data, defines one signal in detail, evaluates it out of sample,
+and then runs the main strategy of every team member side by side against buy and hold.
+The first run takes a few minutes because the ARIMA forecasts and the top detection model
+are computed once and cached in `data/interim/cache/`; later runs take under a minute.
 
 ```{python}
 import warnings
@@ -17,6 +18,7 @@ warnings.filterwarnings("ignore")
 import pandas as pd
 import gleams as gl
 pd.set_option("display.width", 140)
+pd.set_option("display.max_columns", 12)
 ```
 
 ## Data and inputs
@@ -41,8 +43,7 @@ status = gl.check(data)
 The macro panel is the one input whose coverage differs by column. Real yields and
 breakeven inflation begin in January 2006, the UUP dollar fund in March 2007 and VIX in
 November 2010, so the full panel is complete only from May 2011. Each macro signal starts
-on the first day its own inputs exist; the closing lines of the check above list these
-dates.
+on the first day its own inputs exist; the closing lines of the check list these dates.
 
 ## Signal definition
 
@@ -60,7 +61,7 @@ $$
 w_t = \mathbb{1}\Big\{\tfrac{1}{765}\textstyle\sum_{k} \mathbb{1}\{\mathrm{SMA}_{f_k}(t) > \mathrm{SMA}_{s_k}(t)\} > 0.5\Big\}.
 $$
 
-As an example, if 520 of the 765 rules are long, the share is 0.68 and the vote holds GLD.
+If 520 of the 765 rules are long, the share is 0.68 and the vote holds GLD.
 
 ```{python}
 vote = gl.signal("trend", rule="vote")
@@ -76,7 +77,7 @@ fit.
 
 All strategies share one execution convention. A decision taken at the close of day $t$ is
 filled at the open of day $t+1$ and held until the open of day $t+2$, and every change in
-weight costs 5 basis points. The daily strategy return is therefore
+weight costs 5 basis points:
 
 $$
 r^{\text{strat}}_{t+2} = w_t \left(\frac{O_{t+2}}{O_{t+1}} - 1\right) - c\,\lvert w_t - w_{t-1}\rvert, \qquad c = 0.0005 .
@@ -95,6 +96,57 @@ strategy earned more than GLD itself.
 fig = gl.plot.wealth(res, "walk_forward")
 ```
 
+## The team's main strategies
+
+Each member contributed at least one method. The table lists the preset that represents
+each method in its reported configuration, with the idea behind it.
+
+| Member | Preset | Idea |
+|---|---|---|
+| Vanessa Zhong | `ma_vote` | Hold GLD while most of 765 moving average rules point up |
+| Vanessa Zhong | `v2_ewma` | Scale the position down when forecast volatility is high |
+| Siyuan Yang | `macro_yield_usd` | Hold more GLD when real yields and the dollar are falling |
+| Siyuan Yang | `gbdt_technical_5d` | Boosted trees predict the direction of the next five sessions |
+| Fei Xue | `arima` | Hold GLD when an ARIMA(1,0,1) forecast of the return is positive |
+| Yutong Li | `arimax_silver` | The ARIMA forecast with lagged silver returns as an input |
+| Kevin Chen | `top_detection` | Trim exposure when a rally looks stretched or a model flags a top |
+
+The comparison uses the recent window (2016 onward, test years from 2019), the period in
+which every input exists, so all seven strategies are scored on the same days.
+
+```{python}
+main = {
+    "ma_vote": "MA vote (Vanessa)",
+    "v2_ewma": "Volatility target (Vanessa)",
+    "macro_yield_usd": "Real yield and dollar (Siyuan)",
+    "gbdt_technical_5d": "Boosted trees, 5 day (Siyuan)",
+    "arima": "ARIMA (Fei)",
+    "arimax_silver": "ARIMAX with silver (Yutong)",
+    "top_detection": "Top detection (Kevin)",
+}
+strategies = [gl.signal(preset, name=label) for preset, label in main.items()]
+team = gl.benchmark(strategies, data, protocols=["walk_forward"], window="recent",
+                    spa_reps=0, verbose=False)
+team.table("walk_forward")[["cagr", "sharpe", "max_drawdown", "avg_weight", "years_beating_bh"]]
+```
+
+The wealth paths show where the strategies differ from holding gold: the timing rules
+step aside during declines and lag during sharp rallies.
+
+```{python}
+fig = gl.plot.wealth(team, "walk_forward")
+```
+
+The Sharpe ratio of each strategy relative to buy and hold on the same days summarizes the
+comparison. A point to the right of zero indicates a better risk adjusted return than GLD.
+
+```{python}
+fig = gl.plot.sharpe_vs_buy_and_hold(team)
+```
+
+Whether any of these differences exceeds what chance alone would produce is the subject of
+vignette 2, which applies Hansen's SPA test to the full suite.
+
 ## Sensitivity to settings
 
 Every setting of a signal is a keyword argument. The comparison below adds the slower
@@ -107,7 +159,8 @@ res2 = gl.benchmark([vote, slow], data, protocols=["walk_forward"], window="full
 res2.table()
 ```
 
-`docs/parameters.md` lists every setting of every signal with its default and effect.
+`docs/parameters.md` lists every setting of every signal with its default and effect, and
+`uv run gleams params <kind>` prints the defaults of one kind.
 
 ## Current target weight
 
@@ -120,4 +173,4 @@ gl.today(vote, data)
 ```
 
 Vignette 2 (`02_signals_and_portfolios.qmd`) evaluates the full signal suite and
-introduces position sizing.
+introduces position sizing and risk limits.

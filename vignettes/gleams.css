@@ -1,0 +1,42 @@
+/* GLEAMS vignette theme: the purple and green scheme of src/gleams/plot/style.py. */
+:root {
+  --gleams-purple-dark: #3D2A6B;
+  --gleams-purple: #6B4FA0;
+  --gleams-purple-light: #B8A6DA;
+  --gleams-purple-pale: #EEE9F7;
+  --gleams-green-dark: #1F6B4C;
+  --gleams-green: #2F9B6A;
+  --gleams-green-pale: #E8F5EE;
+  --gleams-ink: #222222;
+}
+
+body { color: var(--gleams-ink); }
+
+h1.title { color: var(--gleams-purple-dark); }
+.subtitle { color: var(--gleams-green-dark); }
+h2 {
+  color: var(--gleams-purple-dark);
+  border-bottom: 2px solid var(--gleams-purple-pale);
+  padding-bottom: 0.2em;
+}
+h3 { color: var(--gleams-green-dark); }
+
+a, a:visited { color: var(--gleams-purple); }
+a:hover { color: var(--gleams-green); }
+
+/* table of contents */
+#TOC .nav-link.active, #quarto-margin-sidebar .nav-link.active {
+  color: var(--gleams-purple);
+  border-left-color: var(--gleams-purple);
+}
+
+/* code */
+div.sourceCode { border-left: 3px solid var(--gleams-green); background-color: #FAF9FC; }
+code:not(.sourceCode) { color: var(--gleams-purple-dark); background-color: var(--gleams-purple-pale); }
+
+/* tables */
+table thead th { border-bottom: 2px solid var(--gleams-purple) !important; }
+table tbody tr:nth-child(even) { background-color: #FAF9FC; }
+
+/* callouts and block quotes */
+blockquote { border-left: 4px solid var(--gleams-green); background-color: var(--gleams-green-pale); }

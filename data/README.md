@@ -58,9 +58,10 @@ reconstruct from first release vintages:
 The panel's own `features_ready` flag requires every column and is therefore true only from
 2011-05-25. GLEAMS starts each macro signal on the first day its own inputs are complete
 (parameter `feature_rows="own"`); `feature_rows="all"` reproduces the original restriction.
-The two choices give materially different results on the full window, because the
-additional 2009 to 2012 test years favoured the real yield and dollar rule: see the README,
-section on macro signals.
+The two choices give materially different results on the full window. Walk forward from
+2009, the real yield and dollar rule reaches a Sharpe ratio of 0.71 against 0.57 for buy
+and hold; restricted to complete panel days (test years from 2013) it reaches 0.37 against
+0.43. Its advantage comes from the 2009 to 2012 test years.
 
 Two of these gaps could be narrowed. VIX is published daily from 1990 (FRED series
 `VIXCLS`), so the November 2010 start reflects the construction of the panel rather than

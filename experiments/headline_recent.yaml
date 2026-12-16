@@ -1,9 +1,9 @@
-name: readme_full
+name: headline_recent
 description: >
-  The README results table for the full window: every signal preset, the volatility targeted
+  Headline comparison on the recent window: every signal preset, the volatility targeted
   moving average vote and three ensembles of one signal per family, walk forward and
   single split, against buy and hold.
-evaluate: {window: full, protocols: [walk_forward, single_split]}
+evaluate: {window: recent, protocols: [walk_forward, single_split]}
 signals:
   - group: all
 portfolios:
