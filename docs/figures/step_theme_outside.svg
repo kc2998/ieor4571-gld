@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Methods that read information outside the GLD price</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<rect x="10.0" y="10.0" width="980.0" height="52.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="28.0" y="43.0" font-size="20" fill="#222222" font-weight="700">II. Direction from outside the price</text>
+<text x="972.0" y="43.0" font-size="15" fill="#4A4A4A" text-anchor="end" font-style="italic">Do rates, the dollar, silver or the news say where it goes next?</text>
+<rect x="10.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="106.0" font-size="19" fill="#222222" font-weight="700">Macro rules</text>
+<text x="479.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Siyuan Yang</text>
+<text x="246.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="246.0" y="160.0" font-size="14" fill="#4A4A4A">real yields, the dollar (UUP),</text>
+<text x="246.0" y="178.0" font-size="14" fill="#4A4A4A">breakeven inflation, VIX</text>
+<text x="246.0" y="204.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="246.0" y="222.0" font-size="14" fill="#222222">half weight for a falling real</text>
+<text x="246.0" y="240.0" font-size="14" fill="#222222">yield, half for a falling dollar,</text>
+<text x="246.0" y="258.0" font-size="14" fill="#222222">both over 20 days; weekly</text>
+<text x="246.0" y="284.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="246.0" y="302.0" font-size="14" fill="#1B7837">yield down, dollar up: hold 50%</text>
+<rect x="26.0" y="146.0" width="196.0" height="36.0" rx="8" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.2"/>
+<text x="38.0" y="170.0" font-size="15" fill="#222222">real yield  ↓</text>
+<text x="210.0" y="170.0" font-size="15" fill="#1B7837" text-anchor="end" font-weight="700">+½</text>
+<rect x="26.0" y="192.0" width="196.0" height="36.0" rx="8" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1.2"/>
+<text x="38.0" y="216.0" font-size="15" fill="#222222">dollar  ↑</text>
+<text x="210.0" y="216.0" font-size="15" fill="#4A4A4A" text-anchor="end" font-weight="700">0</text>
+<line x1="26.0" y1="244.0" x2="222.0" y2="244.0" stroke="#A0A0A0" stroke-width="1"/>
+<text x="38.0" y="272.0" font-size="15" fill="#222222" font-weight="700">weight</text>
+<rect x="150.0" y="254.0" width="72.0" height="27.0" rx="13.5" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="186.0" y="272.8" font-size="15" fill="#1B7837" text-anchor="middle" font-weight="600">50%</text>
+<rect x="505.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="521.0" y="106.0" font-size="19" fill="#222222" font-weight="700">Boosted trees</text>
+<text x="974.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Siyuan Yang</text>
+<text x="741.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="741.0" y="160.0" font-size="14" fill="#4A4A4A">12 price features and 13 macro</text>
+<text x="741.0" y="178.0" font-size="14" fill="#4A4A4A">features (yields, dollar, VIX)</text>
+<text x="741.0" y="204.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="741.0" y="222.0" font-size="14" fill="#222222">100 small trees estimate the</text>
+<text x="741.0" y="240.0" font-size="14" fill="#222222">chance GLD rises over 5 days;</text>
+<text x="741.0" y="258.0" font-size="14" fill="#222222">hold when it is at least 0.5</text>
+<text x="741.0" y="284.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="741.0" y="302.0" font-size="14" fill="#1B7837">P(up) = 0.56: hold GLD</text>
+<rect x="571.0" y="138.0" width="100.0" height="28.0" rx="6" fill="#E7D4E8" stroke="#762A83" stroke-width="1.2"/>
+<text x="621.0" y="157.0" font-size="14" fill="#222222" text-anchor="middle">VIX high?</text>
+<line x1="621.0" y1="166.0" x2="567.0" y2="186.0" stroke="#8C8C8C" stroke-width="1.4"/>
+<rect x="519.0" y="186.0" width="96.0" height="28.0" rx="6" fill="#FFFFFF" stroke="#A0A0A0" stroke-width="1.2"/>
+<text x="567.0" y="205.0" font-size="13" fill="#222222" text-anchor="middle">yield ↓</text>
+<line x1="567.0" y1="214.0" x2="567.0" y2="228.0" stroke="#8C8C8C" stroke-width="1.4"/>
+<text x="567.0" y="244.0" font-size="14" fill="#1B7837" text-anchor="middle" font-weight="600">+0.04</text>
+<line x1="621.0" y1="166.0" x2="675.0" y2="186.0" stroke="#8C8C8C" stroke-width="1.4"/>
+<rect x="627.0" y="186.0" width="96.0" height="28.0" rx="6" fill="#FFFFFF" stroke="#A0A0A0" stroke-width="1.2"/>
+<text x="675.0" y="205.0" font-size="13" fill="#222222" text-anchor="middle">ret 20d &lt; 0</text>
+<line x1="675.0" y1="214.0" x2="675.0" y2="228.0" stroke="#8C8C8C" stroke-width="1.4"/>
+<text x="675.0" y="244.0" font-size="14" fill="#762A83" text-anchor="middle" font-weight="600">−0.02</text>
+<text x="523.0" y="276.0" font-size="12" fill="#4A4A4A">each tree nudges the chance</text>
+<text x="523.0" y="292.0" font-size="12" fill="#4A4A4A">up or down; the nudges add up</text>
+<rect x="10.0" y="340.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="370.0" font-size="19" fill="#222222" font-weight="700">Cross asset models</text>
+<text x="479.0" y="370.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Yutong Li</text>
+<text x="246.0" y="406.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="246.0" y="424.0" font-size="14" fill="#4A4A4A">GLD, silver (SLV) and dollar</text>
+<text x="246.0" y="442.0" font-size="14" fill="#4A4A4A">(UUP) returns, momentum, volatility</text>
+<text x="246.0" y="468.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="246.0" y="486.0" font-size="14" fill="#222222">ARIMA with silver and dollar</text>
+<text x="246.0" y="504.0" font-size="14" fill="#222222">returns from two days earlier;</text>
+<text x="246.0" y="522.0" font-size="14" fill="#222222">XGBoost on all three assets</text>
+<text x="246.0" y="548.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="246.0" y="566.0" font-size="14" fill="#1B7837">SLV +1.2% at t−2: hold</text>
+<path d="M68.0 404.3 L71.6 403.7 L75.2 402.9 L78.8 402.2 L82.4 402.0 L86.0 402.9 L89.6 404.9 L93.2 407.9 L96.8 411.1 L100.4 414.0 L104.0 416.1 L107.6 417.6 L111.2 418.8 L114.8 420.1 L118.4 421.6 L122.0 422.9 L125.6 423.7 L129.2 423.8 L132.8 423.4 L136.4 423.0 L140.0 423.2 L143.6 424.3 L147.2 426.3 L150.8 428.6 L154.4 430.6 L158.0 432.0 L161.6 432.8 L165.2 433.2 L168.8 433.6 L172.4 434.0 L176.0 434.0 L179.6 433.2 L183.2 431.3 L186.8 428.4 L190.4 425.1 L194.0 422.0" fill="none" stroke="#762A83" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="28.0" y="424.0" font-size="14" fill="#762A83" font-weight="600">SLV</text>
+<circle cx="160.0" cy="432.8" r="4.5" fill="#FFFFFF" stroke="#762A83" stroke-width="2"/>
+<path d="M68.0 468.1 L71.6 468.9 L75.2 470.6 L78.8 473.0 L82.4 475.5 L86.0 477.6 L89.6 478.9 L93.2 479.6 L96.8 479.8 L100.4 479.9 L104.0 480.0 L107.6 479.7 L111.2 478.7 L114.8 476.8 L118.4 474.1 L122.0 471.2 L125.6 468.7 L129.2 467.1 L132.8 466.3 L136.4 465.9 L140.0 465.5 L143.6 464.8 L147.2 463.8 L150.8 462.8 L154.4 462.1 L158.0 461.8 L161.6 461.4 L165.2 460.5 L168.8 458.7 L172.4 456.2 L176.0 453.3 L179.6 450.7 L183.2 449.0 L186.8 448.2 L190.4 448.0 L194.0 448.1" fill="none" stroke="#1B7837" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="28.0" y="470.0" font-size="14" fill="#1B7837" font-weight="600">UUP</text>
+<circle cx="160.0" cy="461.4" r="4.5" fill="#FFFFFF" stroke="#1B7837" stroke-width="2"/>
+<path d="M68.0 511.7 L71.6 508.5 L75.2 505.8 L78.8 503.3 L82.4 500.7 L86.0 498.0 L89.6 495.7 L93.2 494.2 L96.8 494.0 L100.4 495.0 L104.0 496.7 L107.6 498.3 L111.2 499.2 L114.8 499.3 L118.4 498.9 L122.0 498.6 L125.6 498.6 L129.2 499.0 L132.8 499.4 L136.4 499.4 L140.0 499.0 L143.6 498.5 L147.2 498.8 L150.8 500.2 L154.4 503.0 L158.0 506.7 L161.6 510.5 L165.2 513.8 L168.8 516.4 L172.4 518.4 L176.0 520.3 L179.6 522.3 L183.2 524.2 L186.8 525.6 L190.4 526.0 L194.0 525.2" fill="none" stroke="#222222" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="28.0" y="516.0" font-size="14" fill="#222222" font-weight="600">GLD</text>
+<line x1="160.0" y1="398.0" x2="160.0" y2="540.0" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="200.0" y1="398.0" x2="200.0" y2="540.0" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="160.0" y="556.0" font-size="12" fill="#4A4A4A" text-anchor="middle" font-weight="600">t−2</text>
+<text x="200.0" y="556.0" font-size="12" fill="#4A4A4A" text-anchor="middle" font-weight="600">t</text>
+<line x1="164" y1="450" x2="198" y2="498" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<text x="28.0" y="576.0" font-size="12" fill="#4A4A4A">inputs known two days before</text>
+<rect x="505.0" y="340.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="521.0" y="370.0" font-size="19" fill="#222222" font-weight="700">News events and tone</text>
+<text x="974.0" y="370.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Vanessa Zhong, Kevin Chen</text>
+<text x="741.0" y="406.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="741.0" y="424.0" font-size="14" fill="#4A4A4A">gold headlines: share by topic</text>
+<text x="741.0" y="442.0" font-size="14" fill="#4A4A4A">and FinBERT tone</text>
+<text x="741.0" y="468.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="741.0" y="486.0" font-size="14" fill="#222222">a topic's share jumps past its</text>
+<text x="741.0" y="504.0" font-size="14" fill="#222222">95th percentile: act for 20 days;</text>
+<text x="741.0" y="522.0" font-size="14" fill="#222222">tone above normal: hold</text>
+<text x="741.0" y="548.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="741.0" y="566.0" font-size="14" fill="#1B7837">geopolitics 19% vs 8%: hold</text>
+<rect x="523.0" y="487.0" width="11.0" height="23.0" rx="2" fill="#DDDDDD"/>
+<rect x="539.0" y="482.4" width="11.0" height="27.6" rx="2" fill="#DDDDDD"/>
+<rect x="555.0" y="487.0" width="11.0" height="23.0" rx="2" fill="#DDDDDD"/>
+<rect x="571.0" y="477.8" width="11.0" height="32.2" rx="2" fill="#DDDDDD"/>
+<rect x="587.0" y="482.4" width="11.0" height="27.6" rx="2" fill="#DDDDDD"/>
+<rect x="603.0" y="487.0" width="11.0" height="23.0" rx="2" fill="#DDDDDD"/>
+<rect x="619.0" y="482.4" width="11.0" height="27.6" rx="2" fill="#DDDDDD"/>
+<rect x="635.0" y="473.2" width="11.0" height="36.8" rx="2" fill="#DDDDDD"/>
+<rect x="651.0" y="422.6" width="11.0" height="87.4" rx="2" fill="#C2A5CF"/>
+<rect x="667.0" y="441.0" width="11.0" height="69.0" rx="2" fill="#C2A5CF"/>
+<rect x="683.0" y="477.8" width="11.0" height="32.2" rx="2" fill="#DDDDDD"/>
+<rect x="699.0" y="482.4" width="11.0" height="27.6" rx="2" fill="#DDDDDD"/>
+<line x1="519.0" y1="454.8" x2="719.0" y2="454.8" stroke="#762A83" stroke-width="1.4" stroke-dasharray="5 4"/>
+<text x="521.0" y="448.8" font-size="12" fill="#762A83">95th percentile</text>
+<text x="523.0" y="532.0" font-size="12" fill="#4A4A4A">share of gold headlines</text>
+<text x="523.0" y="548.0" font-size="12" fill="#4A4A4A">about one topic, by week</text>
+<text x="10.0" y="628.0" font-size="15" fill="#808080">Invented values. Names show whose study each method comes from.</text>
+</svg>

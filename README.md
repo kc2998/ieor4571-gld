@@ -13,10 +13,14 @@ developed for IEOR 4571, Finance for Data Science, at Columbia University (Fall 
 ## Background
 
 Gold pays no income, and its price moves with real interest rates, the dollar, inflation
-expectations, fear in other markets and money flowing into gold funds. Each of these suggests a
-way to decide when to hold gold and when to hold cash, and each member of the team studied one:
-trends and volatility in the price itself, macroeconomic conditions, the statistics of daily
-returns, silver and the dollar, and the news.
+expectations, fear in other markets and money flowing into gold funds. The team's methods each
+address one of three questions about when to hold gold and when to hold cash:
+
+1. **Direction from the price.** Does the path of the GLD price itself say where it goes next?
+2. **Direction from outside the price.** Do interest rates, the dollar, silver or the news say
+   where it goes next?
+3. **Risk instead of direction.** If direction cannot be forecast, does holding less gold when
+   it is most volatile still improve the return for the risk taken?
 
 Studied separately, these methods could not be compared. They used different years, different
 costs and different ways of separating the data a rule learns from and the data it is judged
@@ -44,9 +48,10 @@ written results are in [report/](report/).
 ![The GLEAMS pipeline](docs/figures/pipeline_schema.svg)
 
 One object, `MarketData`, holds every input, and each later step reads from it. Green steps
-prepare the data; purple steps are the team's methods, which run side by side and do not depend
-on one another. Settings come from `gleams.yaml` and can be changed in any call. The figures
-below use invented prices and scores unless they say otherwise.
+prepare the data. Purple groups hold the team's methods, arranged by the question each one
+tests; they run side by side and do not depend on one another. Settings come from `gleams.yaml`
+and can be changed in any call. The figures below use invented prices and scores unless they say
+otherwise.
 
 ### Inputs and checks
 
@@ -62,22 +67,40 @@ start in different years, so each macro signal starts on the first day its own i
 ### Signals
 
 A signal turns a method into two daily numbers, both decided at the close: a score between
-−1 and 1, the method's view of gold, and a weight between 0 and 1, the share of capital it would
-hold in GLD on its own. Scores let methods be combined; weights let each be tested alone. Every
-method is created the same way, `gl.signal("ma_vote")`, and every setting is an argument.
+−1 and 1, how strongly the method leans toward or away from gold, and a weight between 0 and 1,
+the share of capital it would hold in GLD on its own. The figure follows the moving average vote
+through one day. Scores are what portfolios combine across methods; weights let each method be
+tested alone. Every method is created the same way, `gl.signal("ma_vote")`, and every setting is
+an argument.
 
 ![A signal](docs/figures/step_signal.svg)
 
-### The team's methods
+### Direction from the price
 
-Eight families of signals from five members, with 29 presets that reproduce the settings each
-member reported. Moving averages and volatility timing read only the price. Macro rules and
-boosted trees read real yields, the dollar and VIX. ARIMA forecasts the next return from recent
-ones; the cross asset models add silver and the dollar. The news signals react to bursts of
-coverage on one topic or to the tone of gold headlines, and top detection trims exposure when a
-rally looks stretched.
+The first group reads nothing but the GLD price. Moving average rules ask whether recent
+direction persists, ARIMA forecasts ask whether one day's move says anything about the next, and
+top detection asks whether rallies that run far above their medium term average tend to reverse.
+Each card shows what a method reads, its rule and a worked example.
 
-![The team's methods](docs/figures/step_methods.svg)
+![Direction from the price](docs/figures/step_theme_price.svg)
+
+### Direction from outside the price
+
+The second group brings in information the price does not contain: real yields and the dollar,
+which change the cost of holding gold; silver and the dollar as related markets; and the volume
+and tone of gold news. Macro rules and the news events act on simple thresholds, while boosted
+trees and the cross asset models learn their rules from the training years.
+
+![Direction from outside the price](docs/figures/step_theme_outside.svg)
+
+### Risk instead of direction
+
+The third group does not try to forecast direction. Volatility is far easier to forecast than
+returns, so these methods hold less gold when forecast volatility is high, either by stepping
+aside or by scaling the position to a volatility target. The same scaling, and a drawdown limit,
+are available as sizing steps for any signal or ensemble.
+
+![Risk instead of direction](docs/figures/step_theme_risk.svg)
 
 ### Execution and cost
 

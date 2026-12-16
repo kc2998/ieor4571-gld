@@ -118,7 +118,16 @@ Three public frameworks informed the design:
 ## Signals
 
 Every method is implemented as a `Signal` that produces a daily score in $[-1, 1]$ and a
-standalone weight in $[0, 1]$.
+standalone weight in $[0, 1]$. The methods are grouped by the question they test, and each group
+is available as a suite (`gl.suite("direction_price")`, `"direction_outside"`, `"risk"`):
+
+| Theme | Question | Presets |
+|---|---|---|
+| `direction_price` | Does the path of the GLD price say where it goes next? | moving averages, ARIMA, top detection, spread rule |
+| `direction_outside` | Do rates, the dollar, silver or the news say where it goes next? | macro rules, boosted trees, ARIMAX, weighted XGBoost, news events, news tone |
+| `risk` | If direction cannot be forecast, does holding less in turbulence help? | volatility filter and target, EWMA and GARCH |
+
+By kind and owner:
 
 | Kind | Owner | Presets |
 |---|---|---|

@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("run"); p.add_argument("experiment")
     p = sub.add_parser("benchmark")
     p.add_argument("--window", choices=["full", "recent"])
-    p.add_argument("--group", default="all", help="signal group: all, fast, price, macro, news, cross_asset")
+    p.add_argument("--group", default="all", help="signal group: all, fast, price, macro, news, cross_asset, or a theme: direction_price, direction_outside, risk")
     p.add_argument("--only", nargs="*", help="preset names instead of a group")
     p.add_argument("--protocols", nargs="*", choices=["single_split", "walk_forward", "leave_one_year_out"],
                    help="evaluation protocols (default: evaluate.protocols in gleams.yaml)")

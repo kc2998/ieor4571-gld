@@ -68,10 +68,24 @@ GROUPS["all"] = list(dict.fromkeys(GROUPS["price"] + GROUPS["macro"] + GROUPS["n
                                    + GROUPS["cross_asset"]))
 GROUPS["fast"] = [p for p in GROUPS["all"] if p not in ("arima", "arimax", "arimax_silver", "top_detection")]
 
+# The three questions the team's methods test (README, "Pipeline"):
+#   direction_price    does the path of the GLD price say where it goes next?
+#   direction_outside  do rates, the dollar, silver or the news say where it goes next?
+#   risk               if direction cannot be forecast, does holding less in turbulence help?
+THEMES = {
+    "direction_price": ["ma_1_10", "ma_best_plain", "ma_best_filtered", "ma_vote", "ma_fraction",
+                        "arima", "top_detection", "spread_rule"],
+    "direction_outside": GROUPS["macro"] + ["arimax", "arimax_silver", "xgboost_weighted"] + GROUPS["news"],
+    "risk": ["v1_ewma", "v2_ewma", "v1_garch", "v2_garch"],
+}
+GROUPS.update(THEMES)
+THEME_OF = {p: t for t, ps in THEMES.items() for p in ps}
+
 
 def suite(names="all") -> list[Signal]:
     """A list of signals: a group name ("all", "price", "macro", "news", "cross_asset",
-    "fast" = all but the slow ARIMA and top model), or a list of presets and Signals."""
+    "fast" = all but the slow ARIMA and top model; or a theme, "direction_price",
+    "direction_outside", "risk"), or a list of presets and Signals."""
     if isinstance(names, str):
         names = GROUPS[names]
     return [n if isinstance(n, Signal) else signal(n) for n in names]
@@ -81,6 +95,6 @@ def list_signals() -> pd.DataFrame:
     rows = []
     for preset, (kind, params, label) in PRESETS.items():
         s = signal(preset)
-        rows.append(dict(preset=preset, name=label, kind=kind, owner=s.owner, family=s.family,
+        rows.append(dict(preset=preset, name=label, theme=THEME_OF.get(preset, ""), kind=kind, owner=s.owner, family=s.family,
                          needs=" ".join(s.needs), settings=", ".join(f"{k}={v}" for k, v in params.items())))
     return pd.DataFrame(rows)

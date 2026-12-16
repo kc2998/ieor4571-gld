@@ -108,8 +108,18 @@ def sma(vals, n):
 
 
 # ---------------------------------------------------------------------------------------------
+THEMES = [
+    ("I", "Direction from the price", "Does the path of the GLD price", "say where it goes next?",
+     ["moving averages", "ARIMA forecasts", "top detection"]),
+    ("II", "Direction from outside the price", "Do rates, the dollar, silver or the", "news say where it goes next?",
+     ["macro rules", "boosted trees", "cross asset models", "news events and tone"]),
+    ("III", "Risk instead of direction", "If direction cannot be forecast,", "can holding less in turbulence help?",
+     ["volatility filter", "volatility target"]),
+]
+
+
 def schema():
-    s = Svg(1270, 640, "GLEAMS pipeline: data, signals, portfolio and evaluation")
+    s = Svg(1270, 708, "GLEAMS pipeline: data, three groups of signals, portfolio and evaluation")
     xs = [40, 288, 536, 784, 1032]
     # data
     s.rect(22, 14, 1236, 150, G_DK, "#5AAE61", rx=16, opacity=0.10)
@@ -120,31 +130,41 @@ def schema():
         s.step(x, 68, 208, 80, n, sub, fill=G_LT, stroke=G_DK)
     for x in xs[:-1]:
         s.arrow(x + 212, 108, x + 242, 108)
-    s.arrow(1136, 164, 1136, 196)
-    # signals
-    s.rect(22, 200, 1236, 150, P_DK, "#9970AB", rx=16, opacity=0.10)
+    s.arrow(640, 164, 640, 196)
+    # signals, in three groups
+    s.rect(22, 200, 1236, 228, P_DK, "#9970AB", rx=16, opacity=0.10)
     s.pill(40, 212, "signals: score in [−1, 1] and weight in [0, 1], gleams.signals", P_LT, P_DK, P_DK, size=17)
-    row2 = [("trend, volatility", "Vanessa"), ("macro", "Siyuan"), ("ARIMA", "Fei"),
-            ("cross asset", "Yutong"), ("news, tops", "Vanessa, Kevin")]
-    for x, (n, sub) in zip(xs, row2):
-        s.step(x, 254, 208, 80, n, sub, fill=P_LT, stroke=P_DK)
-    s.arrow(144, 350, 144, 392)
+    for k, (num, name, q1, q2, items) in enumerate(THEMES):
+        x, y, w = 40 + k * 404, 252, 388
+        s.rect(x, y, w, 160, P_LT, P_DK, rx=12)
+        s.text(x + 16, y + 28, f"{num}. {name}", 19, INK, "700")
+        s.text(x + 16, y + 50, q1, 15, SUB, italic=True)
+        s.text(x + 16, y + 68, q2, 15, SUB, italic=True)
+        px, py = x + 14, y + 86
+        for item in items:
+            wpx = round(len(item) * 15 * 0.53 + 22)
+            if px + wpx > x + w - 10:
+                px, py = x + 14, py + 38
+            s.pill(px, py, item, "#FFFFFF", P_DK, INK, size=15, weight=None, w=wpx)
+            px += wpx + 8
+    s.arrow(144, 428, 144, 466)
     # portfolio and evaluation
     row3 = [("combine", "equal, factor, regime"), ("size", "long or cash, vol"), ("risk", "bounds, drawdown"),
             ("protocols", "walk forward, splits"), ("inference", "SPA, quality")]
     for x, (n, sub) in zip(xs, row3):
-        s.step(x, 398, 208, 84, n, sub)
+        s.step(x, 472, 208, 84, n, sub)
     for x in xs[:-1]:
-        s.arrow(x + 212, 440, x + 242, 440)
-    s.arrow(1136, 482, 1136, 526)
-    s.step(1032, 532, 208, 84, "results", "tables, tearsheets")
-    s.arrow(640, 482, 640, 526, dash="6 5")
-    s.step(536, 532, 208, 84, "execute", "deferred", dash="6 5")
-    s.rect(40, 548, 26, 22, G_LT, G_DK, rx=5)
-    s.text(80, 565, "data stage", 18, GREY)
-    s.rect(40, 584, 26, 22, P_LT, P_DK, rx=5)
-    s.text(80, 601, "a team member's method", 18, GREY)
+        s.arrow(x + 212, 514, x + 242, 514)
+    s.arrow(1136, 556, 1136, 596)
+    s.step(1032, 602, 208, 84, "results", "tables, tearsheets")
+    s.arrow(640, 556, 640, 596, dash="6 5")
+    s.step(536, 602, 208, 84, "execute", "deferred", dash="6 5")
+    s.rect(40, 618, 26, 22, G_LT, G_DK, rx=5)
+    s.text(80, 635, "data stage", 18, GREY)
+    s.rect(40, 654, 26, 22, P_LT, P_DK, rx=5)
+    s.text(80, 671, "signals, grouped by the question they test", 18, GREY)
     s.save("pipeline_schema.svg")
+
 
 
 # ---------------------------------------------------------------------------------------------
@@ -175,160 +195,280 @@ def data():
 
 
 # ---------------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+def gauge(s, x, y, w, lo, hi, val, marker_fill, labels, fmt):
+    """A horizontal scale from lo to hi with a marker at val and labels under its ends and middle."""
+    s.rect(x, y, w, 14, "#FFFFFF", N_EDGE, rx=7, sw=1.2)
+    f = (val - lo) / (hi - lo)
+    s.rect(x, y, w * f, 14, marker_fill, None, rx=7)
+    s.circle(x + w * f, y + 7, 9, "#FFFFFF", P_DK, 2.4)
+    anchor = "end" if f > 0.85 else ("start" if f < 0.15 else "middle")
+    s.text(x + w * f + (9 if anchor == "end" else 0), y - 12, fmt(val), 15, P_DK, "700", anchor)
+    for frac, lab in labels:
+        s.text(x + w * frac, y + 34, lab, 13, SUB, anchor="middle")
+
+
 def signal():
-    s = Svg(1000, 300, "A signal: a score and a standalone weight, decided at the close")
-    n = 90
-    p = series(n, 1.3, drift=0.12, vol=1.0)
-    s.rect(10, 20, 470, 240, NOTE_FILL, N_EDGE, rx=12)
-    s.text(26, 48, "GLD price and a slow average (invented)", 15, GREY, "600")
-    px = [36 + i * 4.8 for i in range(n)]
-    py = scale(p, 70, 230)
-    m = sma(p, 15)
-    my = scale(m + [min(p), max(p)], 70, 230)[:n]
-    inside = [p[i] > m[i] for i in range(n)]
-    i = 0
-    while i < n:
-        if inside[i]:
-            j = i
-            while j < n and inside[j]:
-                j += 1
-            s.rect(px[i], 66, px[min(j, n - 1)] - px[i], 168, G_LT, None, rx=2)
-            i = j
-        else:
-            i += 1
-    s.path(list(zip(px, my)), P_DK, 2.2)
-    s.path(list(zip(px, py)), INK, 1.6)
-    s.text(36, 252, "shaded: price above its average", 13, G_DK)
-    s.arrow(486, 140, 516, 140)
-    s.rect(522, 20, 468, 112, NOTE_FILL, N_EDGE, rx=12)
-    s.text(538, 46, "score  sₜ ∈ [−1, 1]", 15, GREY, "600")
-    sx = [538 + i * 4.8 for i in range(n)]
-    sc = [max(-1, min(1, (p[i] - m[i]) / 2.5)) for i in range(n)]
-    s.line(538, 92, 970, 92, N_EDGE, 1, "3 3")
-    s.path([(sx[i], 92 - 30 * sc[i]) for i in range(n)], P_DK, 2)
-    s.text(978, 96, "0", 12, GREY, anchor="end")
-    s.rect(522, 148, 468, 112, NOTE_FILL, N_EDGE, rx=12)
-    s.text(538, 174, "weight  wₜ ∈ [0, 1]", 15, GREY, "600")
-    pts = [(538, 240)]
-    for i in range(n):
-        y = 190 if inside[i] else 240
-        pts += [(sx[i], pts[-1][1]), (sx[i], y)]
-    pts += [(sx[-1] + 4.8, pts[-1][1]), (sx[-1] + 4.8, 240)]
-    s.path(pts, G_DK, 1.5, fill=G_MID, close=True)
-    s.text(10, 290, "Invented prices. Every method returns both numbers from information available at the close of day t.", 15, GREY)
+    s = Svg(1000, 400, "A signal, worked through for the moving average vote")
+    # 1 information at the close
+    s.rect(10, 20, 330, 300, NOTE_FILL, N_EDGE, rx=12)
+    s.pill(24, 34, "1  close of day t", G_LT, G_DK, G_DK, size=15)
+    n, cut = 70, 52
+    p = series(n, 1.1, drift=0.16, vol=0.9)
+    f10, f30 = sma(p, 6), sma(p, 20)
+    yy = scale(p + f10 + f30, 82, 236)
+    py, fy, sy = yy[:n], yy[n:2 * n], yy[2 * n:]
+    px = [26 + i * 4.4 for i in range(n)]
+    tx = px[cut]
+    s.rect(tx, 74, px[-1] - tx + 4, 170, "#E6E6E6", None, rx=4, opacity=0.6)
+    s.text(tx + 8, 92, "not yet known", 12, GREY, italic=True)
+    s.path(list(zip(px[:cut + 1], sy[:cut + 1])), G_DK, 2)
+    s.path(list(zip(px[:cut + 1], fy[:cut + 1])), P_DK, 2)
+    s.path(list(zip(px[:cut + 1], py[:cut + 1])), INK, 1.4)
+    s.line(tx, 74, tx, 244, ARROW, 1.5, "4 3")
+    s.text(tx, 260, "t", 14, GREY, "600", "middle")
+    for k, (col, lab) in enumerate(((INK, "price"), (P_DK, "short average"), (G_DK, "long average"))):
+        s.line(26, 280 + k * 16, 46, 280 + k * 16, col, 2.4)
+        s.text(54, 285 + k * 16, lab, 13, SUB)
+    s.text(176, 285, "765 rules, each a", 13, SUB)
+    s.text(176, 301, "pair of averages:", 13, SUB)
+    s.text(176, 317, "up if short > long", 13, SUB)
+    s.arrow(346, 170, 372, 170)
+    # 2 score
+    s.rect(378, 20, 300, 300, NOTE_FILL, N_EDGE, rx=12)
+    s.pill(392, 34, "2  score", P_LT, P_DK, P_DK, size=15)
+    s.text(394, 96, "520 of 765 rules say up", 16, INK)
+    s.text(394, 122, "share up = 0.68", 16, INK)
+    s.text(394, 148, "score = 2 × 0.68 − 1 = +0.36", 16, INK, "700")
+    gauge(s, 402, 200, 252, -1, 1, 0.36, P_MID, [(0, "−1 down"), (0.5, "0 no view"), (1, "+1 up")],
+          lambda v: f"{v:+.2f}")
+    s.text(394, 270, "how strongly the method", 14, SUB, italic=True)
+    s.text(394, 288, "leans up or down", 14, SUB, italic=True)
+    s.arrow(684, 170, 710, 170)
+    # 3 weight
+    s.rect(716, 20, 274, 300, NOTE_FILL, N_EDGE, rx=12)
+    s.pill(730, 34, "3  weight", G_LT, G_DK, G_DK, size=15)
+    s.text(732, 96, "more than half say up:", 16, INK)
+    s.text(732, 122, "hold GLD", 16, INK, "700")
+    gauge(s, 740, 200, 226, 0, 1, 1.0, G_MID, [(0, "0 cash"), (1, "1 all GLD")], lambda v: f"{v:.0%} GLD")
+    s.text(732, 270, "bought at the next open,", 14, SUB, italic=True)
+    s.text(732, 288, "held until the open after", 14, SUB, italic=True)
+    # uses
+    s.line(528, 320, 528, 344, ARROW, 1.5)
+    s.text(528, 364, "the score is what portfolios combine across methods", 15, P_DK, "600", "middle")
+    s.line(853, 320, 853, 344, ARROW, 1.5)
+    s.text(853, 364, "the weight is tested alone", 15, G_DK, "600", "middle")
+    s.text(10, 394, "Invented prices. Every method returns these two numbers from information available at the close of day t.", 15, GREY)
     s.save("step_signal.svg")
 
 
 # ---------------------------------------------------------------------------------------------
-def methods():
-    s = Svg(1000, 520, "The team's methods, one card each")
-    W, H = 236, 236
-    pos = [(10 + c * 248, 10 + r * 250) for r in range(2) for c in range(4)]
+CW2, CH2 = 485, 250
 
-    # 1 moving averages
+
+def method_card(s, x, y, title, owner, reads, rule, example):
+    """A method card: title and owner, a sketch on the left (drawn by the caller in x+14..x+214),
+    and what it reads, its rule and a worked example on the right."""
+    s.rect(x, y, CW2, CH2, NOTE_FILL, N_EDGE, rx=12)
+    s.text(x + 16, y + 30, title, 19, INK, "700")
+    s.text(x + CW2 - 16, y + 30, owner, 14, P_DK, anchor="end", italic=True)
+    tx, ty = x + 236, y + 66
+    for lab, lines, col in (("reads", reads, SUB), ("rule", rule, INK), ("example", example, G_DK)):
+        s.text(tx, ty, lab, 12, GREY, "700")
+        ty += 18
+        for ln in lines:
+            s.text(tx, ty, ln, 14, col)
+            ty += 18
+        ty += 8
+
+
+def theme_header(s, num, name, question):
+    s.rect(10, 10, 980, 52, P_LT, P_DK, rx=12)
+    s.text(28, 43, f"{num}. {name}", 20, INK, "700")
+    s.text(972, 43, question, 15, SUB, anchor="end", italic=True)
+
+
+def theme_price():
+    s = Svg(1000, 640, "Methods that read only the GLD price")
+    theme_header(s, "I", "Direction from the price", "Does the path of the GLD price say where it goes next?")
+    pos = [(10, 76), (505, 76), (10, 340)]
+    # moving averages
     x, y = pos[0]
-    s.card(x, y, W, H, "Moving averages", "Vanessa Zhong")
-    p = series(60, 0.4, drift=0.1)
-    px = [x + 18 + i * 3.4 for i in range(60)]
-    m = sma(p, 12)
-    allv = p + m
-    yy = scale(allv, y + 70, y + 170)
-    s.path(list(zip(px, yy[60:])), P_DK, 2)
-    s.path(list(zip(px, yy[:60])), INK, 1.4)
-    s.text(x + 14, y + 200, "765 rules vote; hold GLD", 14, SUB)
-    s.text(x + 14, y + 220, "when most say up", 14, SUB)
-
-    # 2 volatility
+    method_card(s, x, y, "Moving averages", "Vanessa Zhong",
+                ["daily GLD closes"],
+                ["up when a short average is above", "a long one; 765 pairs and filters", "vote, hold when most say up"],
+                ["520 of 765 up: hold GLD"])
+    n = 60
+    p = series(n, 2.1, drift=0.08)
+    a, b = sma(p, 5), sma(p, 18)
+    yy = scale(p + a + b, y + 56, y + 200)
+    px = [x + 18 + i * 3.3 for i in range(n)]
+    for i in range(1, n):
+        if (a[i] > b[i]) != (a[i - 1] > b[i - 1]) and i > 18:
+            up = a[i] > b[i]
+            s.circle(px[i], yy[n + i], 6, G_MID if up else P_MID, G_DK if up else P_DK, 1.5)
+    s.path(list(zip(px, yy[2 * n:])), G_DK, 2)
+    s.path(list(zip(px, yy[n:2 * n])), P_DK, 2)
+    s.path(list(zip(px, yy[:n])), "#9A9A9A", 1.2)
+    s.text(x + 18, y + 226, "dots: crossings (green: turns up)", 12, SUB)
+    # ARIMA
     x, y = pos[1]
-    s.card(x, y, W, H, "Volatility timing", "Vanessa Zhong")
-    vol = [12, 13, 12, 14, 18, 24, 26, 22, 17, 14, 13, 12]
-    for k, v in enumerate(vol):
-        w = min(1, 16 / v)
-        s.rect(x + 20 + k * 17, y + 170 - w * 90, 12, w * 90, G_MID, G_DK, rx=2, sw=1)
-    s.path([(x + 26 + k * 17, y + 170 - v * 3.6) for k, v in enumerate(vol)], P_DK, 2.2)
-    s.text(x + 14, y + 200, "w = min(1, σ* / σ̂)", 14, SUB)
-    s.text(x + 14, y + 220, "purple: forecast volatility", 14, SUB)
-
-    # 3 news
+    method_card(s, x, y, "ARIMA forecasts", "Fei Xue",
+                ["the last days of GLD returns"],
+                ["r̂ = μ + φ rₜ₋₁ + θ εₜ₋₁", "refit monthly; hold when the", "forecast return is above zero"],
+                ["r̂ = +0.03%: hold GLD"])
+    base = y + 140
+    s.line(x + 14, base, x + 214, base, N_EDGE, 1)
+    rets = [0.5, -0.3, 0.2, 0.7, -0.6, 0.3, -0.2, 0.4, 0.6]
+    for k, r in enumerate(rets):
+        h = abs(r) * 60
+        s.rect(x + 20 + k * 18, base - h if r > 0 else base, 12, h, G_MID if r > 0 else P_MID, None, rx=2)
+    fx = x + 20 + 9 * 18 + 18
+    s.line(fx - 10, y + 60, fx - 10, y + 200, N_EDGE, 1, "3 3")
+    s.line(fx, base - 34, fx, base + 6, G_DK, 1.5)
+    s.circle(fx, base - 14, 6, "#FFFFFF", G_DK, 2.2)
+    s.text(fx - 14, y + 222, "past returns | forecast", 12, SUB, anchor="middle")
+    # top detection
     x, y = pos[2]
-    s.card(x, y, W, H, "News events, tone", "Vanessa Zhong, Kevin Chen")
-    share = [5, 6, 5, 7, 6, 5, 6, 8, 19, 15, 7, 6, 5]
-    for k, v in enumerate(share):
-        s.rect(x + 18 + k * 16, y + 170 - v * 4.4, 11, v * 4.4, P_MID if v > 12 else "#DDDDDD", None, rx=2)
-    s.line(x + 14, y + 170 - 12 * 4.4, x + W - 14, y + 170 - 12 * 4.4, P_DK, 1.4, "5 4")
-    s.text(x + W - 16, y + 170 - 12 * 4.4 - 6, "95th pct", 12, P_DK, anchor="end")
-    s.text(x + 14, y + 200, "a topic's headline share", 14, SUB)
-    s.text(x + 14, y + 220, "jumps: hold for 20 days", 14, SUB)
+    method_card(s, x, y, "Top detection", "Kevin Chen",
+                ["weekly GLD prices and volume"],
+                ["sell 25% a week when the 21 week", "average runs 12% above the 50 week,", "or a model flags a top; buy back", "on a new 4 week high"],
+                ["spread 14%: 100% → 75%"])
+    pr = [0, 2, 3, 5, 8, 12, 15, 19, 22, 23, 21, 16, 12, 10, 9, 10, 12, 15]
+    px = [x + 18 + i * 11.2 for i in range(len(pr))]
+    s.path([(px[i], y + 140 - v * 3.4) for i, v in enumerate(pr)], INK, 1.8)
+    s.circle(px[9], y + 140 - 23 * 3.4, 5, P_MID, P_DK, 1.5)
+    s.text(px[9], y + 140 - 23 * 3.4 - 12, "top", 12, P_DK, "600", "middle")
+    expo = [1, 1, 1, 1, 1, 1, .75, .5, .5, .25, .25, .25, .3, .35, .4, .45, 1, 1]
+    pts = [(px[0], y + 206 - expo[0] * 40)]
+    for i in range(1, len(expo)):
+        pts += [(px[i], y + 206 - expo[i - 1] * 40), (px[i], y + 206 - expo[i] * 40)]
+    s.path(pts + [(px[-1], y + 206), (px[0], y + 206)], G_DK, 1.2, fill=G_MID, close=True)
+    s.text(x + 18, y + 226, "line: price; green: share in GLD", 12, SUB)
+    # what this group asks
+    x, y = 505, 340
+    s.rect(x, y, CW2, CH2, "none", N_EDGE, rx=12, dash="6 5")
+    for k, ln in enumerate(["All three use nothing but the GLD price.",
+                            "Trends ask whether recent direction persists,",
+                            "ARIMA whether day to day moves are",
+                            "autocorrelated, and top detection whether",
+                            "stretched rallies tend to reverse.",
+                            "",
+                            "Cross asset and macro information",
+                            "enters only in group II."]):
+        s.text(x + 22, y + 44 + k * 24, ln, 15, GREY)
+    s.text(10, 628, "Invented prices and values. Names show whose study each method comes from.", 15, GREY)
+    s.save("step_theme_price.svg")
 
-    # 4 macro rules
-    x, y = pos[3]
-    s.card(x, y, W, H, "Macro rules", "Siyuan Yang")
-    s.text(x + 16, y + 92, "real yield, 20 day", 15, INK)
-    s.pill(x + 160, y + 74, "↓  +½", G_LT, G_DK, G_DK, size=14, w=62)
-    s.text(x + 16, y + 132, "dollar, 20 day", 15, INK)
-    s.pill(x + 160, y + 114, "↓  +½", G_LT, G_DK, G_DK, size=14, w=62)
-    s.line(x + 16, y + 150, x + W - 16, y + 150, N_EDGE, 1)
-    s.text(x + 16, y + 176, "weight", 15, INK, "600")
-    s.pill(x + 160, y + 158, "100%", G_MID, G_DK, G_DK, size=14, w=62)
-    s.text(x + 14, y + 220, "gold costs less to hold", 14, SUB)
 
-    # 5 boosted trees
-    x, y = pos[4]
-    s.card(x, y, W, H, "Boosted trees", "Siyuan Yang")
-    s.rect(x + 68, y + 62, 100, 28, P_LT, P_DK, rx=6, sw=1.2)
-    s.text(x + 118, y + 81, "VIX high?", 14, INK, anchor="middle")
-    for dx, lab, val in ((-58, "yield ↓", "+0.04"), (58, "ret 20d < 0", "−0.02")):
-        cx = x + 118 + dx
-        s.line(x + 118, y + 90, cx, y + 110, ARROW, 1.4)
-        s.rect(cx - 50, y + 110, 100, 28, "#FFFFFF", N_EDGE, rx=6, sw=1.2)
+def theme_outside():
+    s = Svg(1000, 640, "Methods that read information outside the GLD price")
+    theme_header(s, "II", "Direction from outside the price", "Do rates, the dollar, silver or the news say where it goes next?")
+    pos = [(10, 76), (505, 76), (10, 340), (505, 340)]
+    # macro rules
+    x, y = pos[0]
+    method_card(s, x, y, "Macro rules", "Siyuan Yang",
+                ["real yields, the dollar (UUP),", "breakeven inflation, VIX"],
+                ["half weight for a falling real", "yield, half for a falling dollar,", "both over 20 days; weekly"],
+                ["yield down, dollar up: hold 50%"])
+    for k, (lab, arrow, on) in enumerate((("real yield", "↓", True), ("dollar", "↑", False))):
+        yy = y + 70 + k * 46
+        s.rect(x + 16, yy, 196, 36, G_LT if on else "#EEEEEE", G_DK if on else N_EDGE, rx=8, sw=1.2)
+        s.text(x + 28, yy + 24, f"{lab}  {arrow}", 15, INK)
+        s.text(x + 200, yy + 24, "+½" if on else "0", 15, G_DK if on else SUB, "700", "end")
+    s.line(x + 16, y + 168, x + 212, y + 168, N_EDGE, 1)
+    s.text(x + 28, y + 196, "weight", 15, INK, "700")
+    s.pill(x + 140, y + 178, "50%", G_MID, G_DK, G_DK, size=15, w=72)
+    # boosted trees
+    x, y = pos[1]
+    method_card(s, x, y, "Boosted trees", "Siyuan Yang",
+                ["12 price features and 13 macro", "features (yields, dollar, VIX)"],
+                ["100 small trees estimate the", "chance GLD rises over 5 days;", "hold when it is at least 0.5"],
+                ["P(up) = 0.56: hold GLD"])
+    s.rect(x + 66, y + 62, 100, 28, P_LT, P_DK, rx=6, sw=1.2)
+    s.text(x + 116, y + 81, "VIX high?", 14, INK, anchor="middle")
+    for dx, lab, val in ((-54, "yield ↓", "+0.04"), (54, "ret 20d < 0", "−0.02")):
+        cx = x + 116 + dx
+        s.line(x + 116, y + 90, cx, y + 110, ARROW, 1.4)
+        s.rect(cx - 48, y + 110, 96, 28, "#FFFFFF", N_EDGE, rx=6, sw=1.2)
         s.text(cx, y + 129, lab, 13, INK, anchor="middle")
         s.line(cx, y + 138, cx, y + 152, ARROW, 1.4)
         s.text(cx, y + 168, val, 14, G_DK if val.startswith("+") else P_DK, "600", "middle")
-    s.text(x + 14, y + 200, "100 small trees add up:", 14, SUB)
-    s.text(x + 14, y + 220, "P(up, 5 days) = 0.56: hold", 14, SUB)
+    s.text(x + 18, y + 200, "each tree nudges the chance", 12, SUB)
+    s.text(x + 18, y + 216, "up or down; the nudges add up", 12, SUB)
+    # cross asset
+    x, y = pos[2]
+    method_card(s, x, y, "Cross asset models", "Yutong Li",
+                ["GLD, silver (SLV) and dollar", "(UUP) returns, momentum, volatility"],
+                ["ARIMA with silver and dollar", "returns from two days earlier;", "XGBoost on all three assets"],
+                ["SLV +1.2% at t\u22122: hold"])
+    tx2, tx = x + 150, x + 190
+    for k, (lab, seed, col) in enumerate((("SLV", 1.6, P_DK), ("UUP", 2.7, G_DK), ("GLD", 0.9, INK))):
+        v = series(36, seed, drift=0.05 if k != 1 else -0.03, vol=0.6)
+        yv = scale(v, y + 62 + k * 46, y + 94 + k * 46)
+        pts = [(x + 58 + i * 3.6, yv[i]) for i in range(36)]
+        s.path([pt for pt in pts if pt[0] <= tx], col, 1.6)
+        s.text(x + 18, y + 84 + k * 46, lab, 14, col, "600")
+        if k < 2:
+            yk = min(pts, key=lambda q: abs(q[0] - tx2))[1]
+            s.circle(tx2, yk, 4.5, "#FFFFFF", col, 2)
+    s.line(tx2, y + 58, tx2, y + 200, N_EDGE, 1, "3 3")
+    s.line(tx, y + 58, tx, y + 200, N_EDGE, 1, "3 3")
+    s.text(tx2, y + 216, "t\u22122", 12, SUB, "600", "middle")
+    s.text(tx, y + 216, "t", 12, SUB, "600", "middle")
+    s.arrow(tx2 + 4, y + 110, tx - 2, y + 158)
+    s.text(x + 18, y + 236, "inputs known two days before", 12, SUB)
+    # news
+    x, y = pos[3]
+    method_card(s, x, y, "News events and tone", "Vanessa Zhong, Kevin Chen",
+                ["gold headlines: share by topic", "and FinBERT tone"],
+                ["a topic's share jumps past its", "95th percentile: act for 20 days;", "tone above normal: hold"],
+                ["geopolitics 19% vs 8%: hold"])
+    share = [5, 6, 5, 7, 6, 5, 6, 8, 19, 15, 7, 6]
+    for k, v in enumerate(share):
+        s.rect(x + 18 + k * 16, y + 170 - v * 4.6, 11, v * 4.6, P_MID if v > 12 else "#DDDDDD", None, rx=2)
+    s.line(x + 14, y + 170 - 12 * 4.6, x + 214, y + 170 - 12 * 4.6, P_DK, 1.4, "5 4")
+    s.text(x + 16, y + 170 - 12 * 4.6 - 6, "95th percentile", 12, P_DK)
+    s.text(x + 18, y + 192, "share of gold headlines", 12, SUB)
+    s.text(x + 18, y + 208, "about one topic, by week", 12, SUB)
+    s.text(10, 628, "Invented values. Names show whose study each method comes from.", 15, GREY)
+    s.save("step_theme_outside.svg")
 
-    # 6 ARIMA
-    x, y = pos[5]
-    s.card(x, y, W, H, "ARIMA", "Fei Xue")
-    rets = [0.6, -0.4, 0.3, 0.8, -0.7, 0.2, -0.3, 0.5, 0.4, -0.2]
-    base = y + 128
-    s.line(x + 14, base, x + W - 14, base, N_EDGE, 1)
-    for k, r in enumerate(rets):
-        h = abs(r) * 50
-        s.rect(x + 18 + k * 17, base - h if r > 0 else base, 12, h, G_MID if r > 0 else P_MID, None, rx=2)
-    fx = x + 18 + 11 * 17 + 6
-    s.line(fx - 8, y + 66, fx - 8, y + 168, N_EDGE, 1, "3 3")
-    s.circle(fx + 6, base - 14, 6, "#FFFFFF", G_DK, 2.2)
-    s.text(fx + 6, base - 26, "r̂", 14, G_DK, "600", "middle")
-    s.text(x + 14, y + 200, "forecast tomorrow's return", 14, SUB)
-    s.text(x + 14, y + 220, "from recent ones; > 0: hold", 14, SUB)
 
-    # 7 cross asset
-    x, y = pos[6]
-    s.card(x, y, W, H, "Cross asset", "Yutong Li")
-    for k, (lab, seed, col) in enumerate((("GLD", 0.9, INK), ("SLV", 1.6, P_DK), ("UUP", 2.7, G_DK))):
-        v = series(40, seed, drift=0.05 if k < 2 else -0.03, vol=0.6)
-        yy = scale(v, y + 66 + k * 36, y + 94 + k * 36)
-        s.path([(x + 54 + i * 4.2, yy[i]) for i in range(40)], col, 1.6)
-        s.text(x + 16, y + 86 + k * 36, lab, 14, col, "600")
-    s.text(x + 14, y + 200, "lagged silver and dollar", 14, SUB)
-    s.text(x + 14, y + 220, "returns: ARIMAX, XGBoost", 14, SUB)
-
-    # 8 top detection
-    x, y = pos[7]
-    s.card(x, y, W, H, "Top detection", "Kevin Chen")
-    pr = [0, 2, 3, 5, 8, 12, 15, 19, 22, 23, 21, 16, 12, 10, 9, 10, 12]
-    px = [x + 18 + i * 12.5 for i in range(len(pr))]
-    s.path([(px[i], y + 130 - v * 3.2) for i, v in enumerate(pr)], INK, 1.8)
-    s.circle(px[9], y + 130 - 23 * 3.2, 5, P_MID, P_DK, 1.5)
-    expo = [1, 1, 1, 1, 1, 1, .75, .5, .5, .25, .25, .25, .3, .35, .4, 1, 1]
-    pts = [(px[0], y + 178 - expo[0] * 34)]
-    for i in range(1, len(expo)):
-        pts += [(px[i], y + 178 - expo[i - 1] * 34), (px[i], y + 178 - expo[i] * 34)]
-    s.path(pts + [(px[-1], y + 178), (px[0], y + 178)], G_DK, 1.2, fill=G_MID, close=True)
-    s.text(x + 14, y + 200, "stretched rally or top call:", 14, SUB)
-    s.text(x + 14, y + 220, "sell 25% a week, rebuy on highs", 14, SUB)
-    s.save("step_methods.svg")
+def theme_risk():
+    s = Svg(1000, 380, "Methods that manage risk rather than forecast direction")
+    theme_header(s, "III", "Risk instead of direction", "If direction cannot be forecast, can holding less in turbulence help?")
+    # volatility timing
+    x, y = 10, 76
+    method_card(s, x, y, "Volatility timing", "Vanessa Zhong",
+                ["GLD returns: EWMA or GARCH", "forecast of volatility"],
+                ["filter: cash when the forecast is", "above its median; target: hold", "w = min(1, σ* / σ̂)"],
+                ["16% target, 24% forecast: 67%"])
+    vol = [12, 13, 12, 14, 18, 24, 26, 22, 17, 14, 13, 12]
+    for k, v in enumerate(vol):
+        w = min(1, 16 / v)
+        s.rect(x + 20 + k * 16, y + 200 - w * 110, 11, w * 110, G_MID, G_DK, rx=2, sw=1)
+    s.path([(x + 25 + k * 16, y + 200 - v * 4.2) for k, v in enumerate(vol)], P_DK, 2.2)
+    s.text(x + 18, y + 226, "purple: forecast; green: weight", 12, SUB)
+    # sizing and limits for any signal
+    x, y = 505, 76
+    method_card(s, x, y, "Sizing and risk limits", "any signal or ensemble",
+                ["a signal's weight and the", "portfolio's own value"],
+                ["scale any long position by", "σ* / σ̂; after a 10% fall from", "the peak, hold cash for 20 days"],
+                ["drawdown 11%: cash"])
+    eq = [100, 103, 106, 104, 108, 111, 109, 104, 99, 98, 98, 98, 98, 99, 101, 104]
+    px = [x + 18 + i * 12.5 for i in range(len(eq))]
+    yv = [y + 200 - (v - 94) * 7 for v in eq]
+    s.rect(px[8], y + 62, px[12] - px[8], 142, P_LT, None, rx=3, opacity=0.8)
+    s.text((px[8] + px[12]) / 2, y + 78, "cash", 12, P_DK, "600", "middle")
+    peak = y + 200 - (111 - 94) * 7
+    s.line(px[0], peak, px[-1], peak, N_EDGE, 1, "3 3")
+    s.line(px[0], peak + 111 * 0.10 * 7, px[-1], peak + 111 * 0.10 * 7, P_DK, 1.2, "5 4")
+    s.text(px[0], peak + 111 * 0.10 * 7 + 16, "peak \u221210%", 12, P_DK)
+    s.path(list(zip(px, yv)), INK, 1.8)
+    s.text(x + 18, y + 226, "line: portfolio value", 12, SUB)
+    s.text(10, 368, "Invented values. Volatility targeting is both a signal of its own and a sizing step any portfolio can use.", 15, GREY)
+    s.save("step_theme_risk.svg")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -474,6 +614,6 @@ def inference():
 
 
 if __name__ == "__main__":
-    for f in (schema, data, signal, methods, timing, portfolio, protocols, inference):
+    for f in (schema, data, signal, theme_price, theme_outside, theme_risk, timing, portfolio, protocols, inference):
         f()
     print("wrote", sorted(p.name for p in OUT.glob("*.svg")))

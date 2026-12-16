@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Methods that read only the GLD price</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<rect x="10.0" y="10.0" width="980.0" height="52.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="28.0" y="43.0" font-size="20" fill="#222222" font-weight="700">I. Direction from the price</text>
+<text x="972.0" y="43.0" font-size="15" fill="#4A4A4A" text-anchor="end" font-style="italic">Does the path of the GLD price say where it goes next?</text>
+<rect x="10.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="106.0" font-size="19" fill="#222222" font-weight="700">Moving averages</text>
+<text x="479.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Vanessa Zhong</text>
+<text x="246.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="246.0" y="160.0" font-size="14" fill="#4A4A4A">daily GLD closes</text>
+<text x="246.0" y="186.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="246.0" y="204.0" font-size="14" fill="#222222">up when a short average is above</text>
+<text x="246.0" y="222.0" font-size="14" fill="#222222">a long one; 765 pairs and filters</text>
+<text x="246.0" y="240.0" font-size="14" fill="#222222">vote, hold when most say up</text>
+<text x="246.0" y="266.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="246.0" y="284.0" font-size="14" fill="#1B7837">520 of 765 up: hold GLD</text>
+<circle cx="100.6" cy="258.1" r="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.5"/>
+<circle cx="219.4" cy="150.5" r="6" fill="#C2A5CF" stroke="#762A83" stroke-width="1.5"/>
+<path d="M28.0 194.3 L31.3 194.4 L34.6 194.9 L37.9 196.2 L41.2 198.6 L44.5 202.2 L47.8 206.6 L51.1 211.3 L54.4 216.0 L57.7 220.3 L61.0 224.3 L64.3 227.9 L67.6 231.3 L70.9 234.4 L74.2 237.2 L77.5 239.5 L80.8 241.2 L84.1 242.4 L87.4 245.9 L90.7 249.2 L94.0 252.6 L97.3 255.9 L100.6 258.9 L103.9 261.2 L107.2 262.7 L110.5 263.4 L113.8 263.5 L117.1 263.2 L120.4 262.4 L123.7 261.1 L127.0 259.1 L130.3 256.2 L133.6 252.5 L136.9 248.1 L140.2 243.4 L143.5 238.6 L146.8 233.7 L150.1 228.8 L153.4 223.5 L156.7 217.8 L160.0 211.8 L163.3 205.7 L166.6 199.7 L169.9 194.0 L173.2 188.6 L176.5 183.3 L179.8 177.8 L183.1 172.3 L186.4 166.9 L189.7 161.9 L193.0 157.7 L196.3 154.2 L199.6 151.4 L202.9 149.2 L206.2 147.4 L209.5 146.0 L212.8 145.2 L216.1 145.2 L219.4 146.1 L222.7 147.8" fill="none" stroke="#1B7837" stroke-width="2" stroke-linejoin="round"/>
+<path d="M28.0 194.3 L31.3 194.4 L34.6 194.9 L37.9 196.2 L41.2 198.6 L44.5 203.8 L47.8 211.5 L51.1 221.2 L54.4 231.9 L57.7 242.1 L61.0 250.8 L64.3 257.8 L67.6 263.3 L70.9 267.6 L74.2 271.0 L77.5 272.9 L80.8 273.0 L84.1 271.1 L87.4 267.5 L90.7 263.4 L94.0 260.0 L97.3 258.2 L100.6 258.1 L103.9 259.0 L107.2 260.0 L110.5 260.2 L113.8 259.3 L117.1 257.5 L120.4 255.1 L123.7 251.9 L127.0 247.6 L130.3 241.3 L133.6 232.5 L136.9 221.4 L140.2 209.2 L143.5 197.2 L146.8 186.6 L150.1 178.1 L153.4 171.4 L156.7 166.1 L160.0 161.7 L163.3 158.0 L166.6 155.4 L169.9 154.2 L173.2 154.2 L176.5 154.8 L179.8 154.8 L183.1 153.2 L186.4 149.8 L189.7 145.2 L193.0 140.3 L196.3 136.5 L199.6 134.2 L202.9 133.6 L206.2 134.3 L209.5 136.1 L212.8 139.0 L216.1 143.7 L219.4 150.5 L222.7 159.5" fill="none" stroke="#762A83" stroke-width="2" stroke-linejoin="round"/>
+<path d="M28.0 194.3 L31.3 194.5 L34.6 195.8 L37.9 200.1 L41.2 208.4 L44.5 220.1 L47.8 232.9 L51.1 244.5 L54.4 253.4 L57.7 259.4 L61.0 263.8 L64.3 267.9 L67.6 271.9 L70.9 275.1 L74.2 276.0 L77.5 273.6 L80.8 268.4 L84.1 262.2 L87.4 257.3 L90.7 255.5 L94.0 256.6 L97.3 259.4 L100.6 261.7 L103.9 262.0 L107.2 260.3 L110.5 257.5 L113.8 254.9 L117.1 252.7 L120.4 249.9 L123.7 244.7 L127.0 235.8 L130.3 223.2 L133.6 208.7 L136.9 194.8 L140.2 183.6 L143.5 175.7 L146.8 170.4 L150.1 166.0 L153.4 161.6 L156.7 157.0 L160.0 153.4 L163.3 152.0 L166.6 153.0 L169.9 155.5 L173.2 157.2 L176.5 156.2 L179.8 151.9 L183.1 145.3 L186.4 138.6 L189.7 133.9 L193.0 132.0 L196.3 132.5 L199.6 134.0 L202.9 135.6 L206.2 137.5 L209.5 140.9 L212.8 147.3 L216.1 157.2 L219.4 169.7 L222.7 182.3" fill="none" stroke="#9A9A9A" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="28.0" y="302.0" font-size="12" fill="#4A4A4A">dots: crossings (green: turns up)</text>
+<rect x="505.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="521.0" y="106.0" font-size="19" fill="#222222" font-weight="700">ARIMA forecasts</text>
+<text x="974.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Fei Xue</text>
+<text x="741.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="741.0" y="160.0" font-size="14" fill="#4A4A4A">the last days of GLD returns</text>
+<text x="741.0" y="186.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="741.0" y="204.0" font-size="14" fill="#222222">r̂ = μ + φ rₜ₋₁ + θ εₜ₋₁</text>
+<text x="741.0" y="222.0" font-size="14" fill="#222222">refit monthly; hold when the</text>
+<text x="741.0" y="240.0" font-size="14" fill="#222222">forecast return is above zero</text>
+<text x="741.0" y="266.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="741.0" y="284.0" font-size="14" fill="#1B7837">r̂ = +0.03%: hold GLD</text>
+<line x1="519.0" y1="216.0" x2="719.0" y2="216.0" stroke="#A0A0A0" stroke-width="1"/>
+<rect x="525.0" y="186.0" width="12.0" height="30.0" rx="2" fill="#A6DBA0"/>
+<rect x="543.0" y="216.0" width="12.0" height="18.0" rx="2" fill="#C2A5CF"/>
+<rect x="561.0" y="204.0" width="12.0" height="12.0" rx="2" fill="#A6DBA0"/>
+<rect x="579.0" y="174.0" width="12.0" height="42.0" rx="2" fill="#A6DBA0"/>
+<rect x="597.0" y="216.0" width="12.0" height="36.0" rx="2" fill="#C2A5CF"/>
+<rect x="615.0" y="198.0" width="12.0" height="18.0" rx="2" fill="#A6DBA0"/>
+<rect x="633.0" y="216.0" width="12.0" height="12.0" rx="2" fill="#C2A5CF"/>
+<rect x="651.0" y="192.0" width="12.0" height="24.0" rx="2" fill="#A6DBA0"/>
+<rect x="669.0" y="180.0" width="12.0" height="36.0" rx="2" fill="#A6DBA0"/>
+<line x1="695.0" y1="136.0" x2="695.0" y2="276.0" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="705.0" y1="182.0" x2="705.0" y2="222.0" stroke="#1B7837" stroke-width="1.5"/>
+<circle cx="705.0" cy="202.0" r="6" fill="#FFFFFF" stroke="#1B7837" stroke-width="2.2"/>
+<text x="691.0" y="298.0" font-size="12" fill="#4A4A4A" text-anchor="middle">past returns | forecast</text>
+<rect x="10.0" y="340.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="370.0" font-size="19" fill="#222222" font-weight="700">Top detection</text>
+<text x="479.0" y="370.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Kevin Chen</text>
+<text x="246.0" y="406.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="246.0" y="424.0" font-size="14" fill="#4A4A4A">weekly GLD prices and volume</text>
+<text x="246.0" y="450.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="246.0" y="468.0" font-size="14" fill="#222222">sell 25% a week when the 21 week</text>
+<text x="246.0" y="486.0" font-size="14" fill="#222222">average runs 12% above the 50 week,</text>
+<text x="246.0" y="504.0" font-size="14" fill="#222222">or a model flags a top; buy back</text>
+<text x="246.0" y="522.0" font-size="14" fill="#222222">on a new 4 week high</text>
+<text x="246.0" y="548.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="246.0" y="566.0" font-size="14" fill="#1B7837">spread 14%: 100% → 75%</text>
+<path d="M28.0 480.0 L39.2 473.2 L50.4 469.8 L61.6 463.0 L72.8 452.8 L84.0 439.2 L95.2 429.0 L106.4 415.4 L117.6 405.2 L128.8 401.8 L140.0 408.6 L151.2 425.6 L162.4 439.2 L173.6 446.0 L184.8 449.4 L196.0 446.0 L207.2 439.2 L218.4 429.0" fill="none" stroke="#222222" stroke-width="1.8" stroke-linejoin="round"/>
+<circle cx="128.8" cy="401.8" r="5" fill="#C2A5CF" stroke="#762A83" stroke-width="1.5"/>
+<text x="128.8" y="389.8" font-size="12" fill="#762A83" text-anchor="middle" font-weight="600">top</text>
+<path d="M28.0 506.0 L39.2 506.0 L39.2 506.0 L50.4 506.0 L50.4 506.0 L61.6 506.0 L61.6 506.0 L72.8 506.0 L72.8 506.0 L84.0 506.0 L84.0 506.0 L95.2 506.0 L95.2 516.0 L106.4 516.0 L106.4 526.0 L117.6 526.0 L117.6 526.0 L128.8 526.0 L128.8 536.0 L140.0 536.0 L140.0 536.0 L151.2 536.0 L151.2 536.0 L162.4 536.0 L162.4 534.0 L173.6 534.0 L173.6 532.0 L184.8 532.0 L184.8 530.0 L196.0 530.0 L196.0 528.0 L207.2 528.0 L207.2 506.0 L218.4 506.0 L218.4 506.0 L218.4 546.0 L28.0 546.0 Z" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2" stroke-linejoin="round"/>
+<text x="28.0" y="566.0" font-size="12" fill="#4A4A4A">line: price; green: share in GLD</text>
+<rect x="505.0" y="340.0" width="485.0" height="250.0" rx="12" fill="none" stroke="#A0A0A0" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="527.0" y="384.0" font-size="15" fill="#808080">All three use nothing but the GLD price.</text>
+<text x="527.0" y="408.0" font-size="15" fill="#808080">Trends ask whether recent direction persists,</text>
+<text x="527.0" y="432.0" font-size="15" fill="#808080">ARIMA whether day to day moves are</text>
+<text x="527.0" y="456.0" font-size="15" fill="#808080">autocorrelated, and top detection whether</text>
+<text x="527.0" y="480.0" font-size="15" fill="#808080">stretched rallies tend to reverse.</text>
+<text x="527.0" y="504.0" font-size="15" fill="#808080"></text>
+<text x="527.0" y="528.0" font-size="15" fill="#808080">Cross asset and macro information</text>
+<text x="527.0" y="552.0" font-size="15" fill="#808080">enters only in group II.</text>
+<text x="10.0" y="628.0" font-size="15" fill="#808080">Invented prices and values. Names show whose study each method comes from.</text>
+</svg>

@@ -183,7 +183,7 @@ used wherever a signal can.
 | `gl.load()` | | `MarketData` holding prices and every optional input present |
 | `gl.check(data=None)` | | table of inputs, coverage, manifest status and build commands; start dates of the macro signals |
 | `gl.signal(kind_or_preset, name=None, **settings)` | see Signals | `Signal` |
-| `gl.suite(names="all")` | a group (`"all"`, `"fast"`, `"price"`, `"macro"`, `"news"`, `"cross_asset"`) or a list | list of `Signal` |
+| `gl.suite(names="all")` | a group (`"all"`, `"fast"`, `"price"`, `"macro"`, `"news"`, `"cross_asset"`), a theme (`"direction_price"`, `"direction_outside"`, `"risk"`) or a list | list of `Signal` |
 | `gl.list_signals()` | | table of presets |
 | `gl.portfolio(signals, name=None, **settings)` | see Portfolios | `Portfolio` |
 | `gl.run(obj, data=None, protocol="walk_forward", window=None, execution=None, cost_bp=None)` | one object, one protocol | `Result` |
@@ -212,7 +212,7 @@ used wherever a signal can.
 | `gleams list` | |
 | `gleams params [kind]` | |
 | `gleams run <experiment.yaml>` | |
-| `gleams benchmark` | `--window full\|recent`, `--group <group>`, `--only <presets>`, `--protocols single_split walk_forward leave_one_year_out` (any subset), `--execution open\|close`, `--cost-bp <bp>`, `--out <folder>` |
+| `gleams benchmark` | `--window full\|recent`, `--group <group or theme>`, `--only <presets>`, `--protocols single_split walk_forward leave_one_year_out` (any subset), `--execution open\|close`, `--cost-bp <bp>`, `--out <folder>` |
 | `gleams today <preset>` | |
 | `gleams fetch <source>` | `gld`, `market_controls`, `macro`, `macro_market`, `all_the_news`, `news_2020_2026`, `reuters_archive`, `news_history` |
 | `gleams build <step>` | `macro_panel`, `news_factors`, `finbert`, `manifest` |

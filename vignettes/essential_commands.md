@@ -18,6 +18,7 @@ res = gl.run(vote, data, protocol="walk_forward", window="full")
 res.table()
 
 suite = gl.suite("fast")                           # a group: all, fast, price, macro, news, cross_asset
+risk = gl.suite("risk")                            # or a theme: direction_price, direction_outside, risk
 port = gl.portfolio(["ma_vote", "v2_ewma"], combine="equal", sizing="vol_target", vol_target=0.15)
 bench = gl.benchmark(suite + [port], data, window="recent")   # all protocols, SPA test
 bench.save("results/my_comparison")
@@ -32,6 +33,7 @@ uv run gleams check                                    # inputs and coverage
 uv run gleams list                                     # presets
 uv run gleams params trend                             # defaults of one signal kind
 uv run gleams benchmark --window recent --group fast   # a group against buy and hold
+uv run gleams benchmark --group direction_outside      # one of the three themes
 uv run gleams benchmark --only ma_vote v2_ewma --protocols walk_forward
 uv run gleams run experiments/ensembles_recent.yaml    # a saved comparison, with a run record
 uv run gleams today ma_vote                            # today's target weight

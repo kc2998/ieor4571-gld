@@ -98,31 +98,34 @@ fig = gl.plot.wealth(res, "walk_forward")
 
 ## The team's main strategies
 
-Each member contributed at least one method. The table lists the preset that represents
-each method in its reported configuration, with the idea behind it.
+The team's methods address three questions: whether the GLD price itself says where it goes
+next, whether information from outside the price does, and, if direction cannot be forecast,
+whether holding less gold in turbulent periods still helps. The table lists one preset per
+method, in the configuration its author reported, grouped by question. Each group can also be
+run on its own, for example `gl.suite("direction_outside")`.
 
-| Member | Preset | Idea |
-|---|---|---|
-| Vanessa Zhong | `ma_vote` | Hold GLD while most of 765 moving average rules point up |
-| Vanessa Zhong | `v2_ewma` | Scale the position down when forecast volatility is high |
-| Siyuan Yang | `macro_yield_usd` | Hold more GLD when real yields and the dollar are falling |
-| Siyuan Yang | `gbdt_technical_5d` | Boosted trees predict the direction of the next five sessions |
-| Fei Xue | `arima` | Hold GLD when an ARIMA(1,0,1) forecast of the return is positive |
-| Yutong Li | `arimax_silver` | The ARIMA forecast with lagged silver returns as an input |
-| Kevin Chen | `top_detection` | Trim exposure when a rally looks stretched or a model flags a top |
+| Question | Member | Preset | Idea |
+|---|---|---|---|
+| Direction from the price | Vanessa Zhong | `ma_vote` | Hold GLD while most of 765 moving average rules point up |
+| Direction from the price | Fei Xue | `arima` | Hold GLD when an ARIMA(1,0,1) forecast of the return is positive |
+| Direction from the price | Kevin Chen | `top_detection` | Trim exposure when a rally looks stretched or a model flags a top |
+| Direction from outside the price | Siyuan Yang | `macro_yield_usd` | Hold more GLD when real yields and the dollar are falling |
+| Direction from outside the price | Siyuan Yang | `gbdt_technical_5d` | Boosted trees predict the direction of the next five sessions |
+| Direction from outside the price | Yutong Li | `arimax_silver` | The ARIMA forecast with lagged silver returns as an input |
+| Risk instead of direction | Vanessa Zhong | `v2_ewma` | Scale the position down when forecast volatility is high |
 
 The comparison uses the recent window (2016 onward, test years from 2019), the period in
 which every input exists, so all seven strategies are scored on the same days.
 
 ```{python}
-main = {
-    "ma_vote": "MA vote (Vanessa)",
-    "v2_ewma": "Volatility target (Vanessa)",
-    "macro_yield_usd": "Real yield and dollar (Siyuan)",
-    "gbdt_technical_5d": "Boosted trees, 5 day (Siyuan)",
+main = {                                         # grouped by the question each method tests
+    "ma_vote": "MA vote (Vanessa)",                  # direction from the price
     "arima": "ARIMA (Fei)",
-    "arimax_silver": "ARIMAX with silver (Yutong)",
     "top_detection": "Top detection (Kevin)",
+    "macro_yield_usd": "Real yield and dollar (Siyuan)",   # direction from outside the price
+    "gbdt_technical_5d": "Boosted trees, 5 day (Siyuan)",
+    "arimax_silver": "ARIMAX with silver (Yutong)",
+    "v2_ewma": "Volatility target (Vanessa)",        # risk instead of direction
 }
 strategies = [gl.signal(preset, name=label) for preset, label in main.items()]
 team = gl.benchmark(strategies, data, protocols=["walk_forward"], window="recent",

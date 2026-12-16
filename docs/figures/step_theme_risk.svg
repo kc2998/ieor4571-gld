@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 380" width="1000" height="380" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Methods that manage risk rather than forecast direction</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<rect x="10.0" y="10.0" width="980.0" height="52.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="28.0" y="43.0" font-size="20" fill="#222222" font-weight="700">III. Risk instead of direction</text>
+<text x="972.0" y="43.0" font-size="15" fill="#4A4A4A" text-anchor="end" font-style="italic">If direction cannot be forecast, can holding less in turbulence help?</text>
+<rect x="10.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="106.0" font-size="19" fill="#222222" font-weight="700">Volatility timing</text>
+<text x="479.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">Vanessa Zhong</text>
+<text x="246.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="246.0" y="160.0" font-size="14" fill="#4A4A4A">GLD returns: EWMA or GARCH</text>
+<text x="246.0" y="178.0" font-size="14" fill="#4A4A4A">forecast of volatility</text>
+<text x="246.0" y="204.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="246.0" y="222.0" font-size="14" fill="#222222">filter: cash when the forecast is</text>
+<text x="246.0" y="240.0" font-size="14" fill="#222222">above its median; target: hold</text>
+<text x="246.0" y="258.0" font-size="14" fill="#222222">w = min(1, σ* / σ̂)</text>
+<text x="246.0" y="284.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="246.0" y="302.0" font-size="14" fill="#1B7837">16% target, 24% forecast: 67%</text>
+<rect x="30.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="46.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="62.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="78.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="94.0" y="178.2" width="11.0" height="97.8" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="110.0" y="202.7" width="11.0" height="73.3" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="126.0" y="208.3" width="11.0" height="67.7" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="142.0" y="196.0" width="11.0" height="80.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="158.0" y="172.5" width="11.0" height="103.5" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="174.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="190.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<rect x="206.0" y="166.0" width="11.0" height="110.0" rx="2" fill="#A6DBA0" stroke="#1B7837" stroke-width="1"/>
+<path d="M35.0 225.6 L51.0 221.4 L67.0 225.6 L83.0 217.2 L99.0 200.4 L115.0 175.2 L131.0 166.8 L147.0 183.6 L163.0 204.6 L179.0 217.2 L195.0 221.4 L211.0 225.6" fill="none" stroke="#762A83" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="28.0" y="302.0" font-size="12" fill="#4A4A4A">purple: forecast; green: weight</text>
+<rect x="505.0" y="76.0" width="485.0" height="250.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="521.0" y="106.0" font-size="19" fill="#222222" font-weight="700">Sizing and risk limits</text>
+<text x="974.0" y="106.0" font-size="14" fill="#762A83" text-anchor="end" font-style="italic">any signal or ensemble</text>
+<text x="741.0" y="142.0" font-size="12" fill="#808080" font-weight="700">reads</text>
+<text x="741.0" y="160.0" font-size="14" fill="#4A4A4A">a signal's weight and the</text>
+<text x="741.0" y="178.0" font-size="14" fill="#4A4A4A">portfolio's own value</text>
+<text x="741.0" y="204.0" font-size="12" fill="#808080" font-weight="700">rule</text>
+<text x="741.0" y="222.0" font-size="14" fill="#222222">scale any long position by</text>
+<text x="741.0" y="240.0" font-size="14" fill="#222222">σ* / σ̂; after a 10% fall from</text>
+<text x="741.0" y="258.0" font-size="14" fill="#222222">the peak, hold cash for 20 days</text>
+<text x="741.0" y="284.0" font-size="12" fill="#808080" font-weight="700">example</text>
+<text x="741.0" y="302.0" font-size="14" fill="#1B7837">drawdown 11%: cash</text>
+<rect x="623.0" y="138.0" width="50.0" height="142.0" rx="3" fill="#E7D4E8" fill-opacity="0.8"/>
+<text x="648.0" y="154.0" font-size="12" fill="#762A83" text-anchor="middle" font-weight="600">cash</text>
+<line x1="523.0" y1="157.0" x2="710.5" y2="157.0" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="523.0" y1="234.7" x2="710.5" y2="234.7" stroke="#762A83" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="523.0" y="250.7" font-size="12" fill="#762A83">peak −10%</text>
+<path d="M523.0 234.0 L535.5 213.0 L548.0 192.0 L560.5 206.0 L573.0 178.0 L585.5 157.0 L598.0 171.0 L610.5 206.0 L623.0 241.0 L635.5 248.0 L648.0 248.0 L660.5 248.0 L673.0 248.0 L685.5 241.0 L698.0 227.0 L710.5 206.0" fill="none" stroke="#222222" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="523.0" y="302.0" font-size="12" fill="#4A4A4A">line: portfolio value</text>
+<text x="10.0" y="368.0" font-size="15" fill="#808080">Invented values. Volatility targeting is both a signal of its own and a sizing step any portfolio can use.</text>
+</svg>
