@@ -86,7 +86,7 @@ results/        run outputs (not in git)
 | Download data | `uv run gleams fetch gld` (see `uv run gleams fetch --help`) |
 | Tests | `uv run pytest` |
 | Lint | `uv run ruff check .` |
-| Render a vignette | `quarto render vignettes/01_getting_started.qmd` |
+| Render a vignette | `uv run quarto render vignettes/01_getting_started.qmd` |
 | Add a package | `uv add <name>` (commit `pyproject.toml` and `uv.lock` together) |
 
 ## Data
