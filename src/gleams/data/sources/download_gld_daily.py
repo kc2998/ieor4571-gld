@@ -1,6 +1,6 @@
 """Download daily GLD (Nov 2004 to today) for the top detection models.
 
-Output: data/raw/GLD_daily_2004_2026.csv (gitignored), columns Date, Open, High, Low, Close, Volume.
+Output: data/raw/GLD_daily_2004_2026_yfinance.csv (the team price file, gleams.data.gld.GLD_FILE), columns Date, Open, High, Low, Close, Volume.
 Close is the raw close (GLD pays no dividends, so it matches the adjusted close).
 
 Usage (repo root):

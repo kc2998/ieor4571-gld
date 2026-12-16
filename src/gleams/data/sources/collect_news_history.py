@@ -36,7 +36,8 @@ import pandas as pd
 
 from gleams.data.news_rules import GOLD_RE, NOISE_WORDS_RE, tag_gold
 from gleams.data.webfetch import PoliteSession, reuters_story_id, wayback_list
-from gleams.paths import PROCESSED, RAW, RAW_NEWS, REPO_ROOT
+from gleams.data.gld import GLD_FILE
+from gleams.paths import PROCESSED, RAW_NEWS, REPO_ROOT
 
 CONTACT = "your_uni@columbia.edu"
 OUT = RAW_NEWS / "history"
@@ -206,7 +207,6 @@ def step_reuters(a) -> None:
     P["day"] = [url_day(u) or (pd.to_datetime(md, errors="coerce").date() if md else None) or datetime.strptime(str(t)[:8], "%Y%m%d").date()
                 for u, md, t in zip(P.url, P.get("meta_date", [None] * len(P)), P.ts)]
     P = P[is_gold_title(P.title)]
-    from gleams.data.webfetch import norm_url
     out = pd.DataFrame({"article_id": [aid("rtw", x) for x in P.story], "publication": "Reuters", "section": "reuters archive",
                         "title": P.title.values, "url": P.url.values, "article_clean": P.text.values, "day": P.day.values,
                         "source": "reuters"})
@@ -338,7 +338,7 @@ def step_build(a) -> None:
     A["has_text"] = A.article_clean.fillna("").str.len() >= 300
     A = A.sort_values(["has_text", "source"], ascending=[False, True]).drop_duplicates("key").drop(columns=["key"])
     # next GLD trading day after the publication day (a story is known by the next close at the latest)
-    gld = pd.read_csv(RAW / "GLD_daily_2004_2026.csv", parse_dates=["Date"]); TR = pd.DatetimeIndex(sorted(gld.Date))
+    gld = pd.read_csv(GLD_FILE, parse_dates=["Date"]); TR = pd.DatetimeIndex(sorted(gld.Date))
     pos = TR.searchsorted(A.day + pd.Timedelta(days=1)); A = A[pos < len(TR)]; A["trade_date"] = TR[pos[pos < len(TR)]].date
     A["publication"] = A.publication.fillna("unknown")
     A = tag_gold(A, assume_gold=A.source.eq("labels"))

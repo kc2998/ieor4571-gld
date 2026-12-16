@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 
-from gleams.data.gld import GLD_FILE  # the team price file (same bytes as GLD_daily_2004_2026.csv)
+from gleams.data.gld import GLD_FILE  # the team price file
 
 
 def load_gld_daily(path=GLD_FILE) -> pd.DataFrame:

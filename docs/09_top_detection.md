@@ -9,7 +9,7 @@ uv run python src/gleams/data/sources/download_gld_daily.py                     
 uv run python studies/top_detection/run_top_detection.py       # about 1 minute; --quick for a smoke test
 ```
 
-Inputs: `data/raw/GLD_daily_2004_2026.csv`, `data/processed/{atn_articles, news_2020_2026_articles}.parquet`, `data/processed/finbert/headlines_{emb.npy, scores.parquet}`.
+Inputs: `data/raw/GLD_daily_2004_2026_yfinance.csv`, `data/processed/{atn_articles, news_2020_2026_articles}.parquet`, `data/processed/finbert/headlines_{emb.npy, scores.parquet}`.
 Outputs: `results/top_detection/*.csv` (gitignored) and `report/figures/top_detection/top_model_strategy.png`.
 
 ## Code
