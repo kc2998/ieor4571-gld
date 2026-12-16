@@ -1,14 +1,15 @@
 ---
-title: "GLEAMS 1: getting started"
-subtitle: "Load data, run one signal, read the result, change a setting"
+title: "GLEAMS vignette 1: a single signal from data to result"
+subtitle: "Data loading, out of sample evaluation and parameter changes for one trading rule"
 format:
   html:
     toc: true
     code-fold: false
 ---
 
-This vignette takes one strategy from data to result. It runs in under a minute on the
-price data that ships with the repo.
+This vignette follows one strategy, the moving average vote, from raw prices to an out of
+sample result. It uses only the GLD price file that is tracked in the repository and runs
+in under a minute.
 
 ```{python}
 import warnings
@@ -18,63 +19,86 @@ import gleams as gl
 pd.set_option("display.width", 140)
 ```
 
-## 1. Load the data
+## Data and inputs
 
-`gl.load()` reads GLD's daily prices plus any optional inputs that exist on your machine.
+`gl.load()` returns a `MarketData` object holding daily GLD prices together with every
+optional input present on the machine: silver and dollar prices, the macro feature panel,
+daily news factors and FinBERT headline tone.
 
 ```{python}
 data = gl.load()
 data
 ```
 
-`gl.check()` says what is present, where each input comes from, and which signals are
-skipped until it exists. Nothing fails because an input is missing.
+`gl.check()` reports, for each input, whether it is present, the dates it covers, whether
+it matches the hashes recorded in `data/manifest.csv`, and how many signals depend on it.
+A missing input never stops a run: the signals that need it are skipped and listed.
 
 ```{python}
 status = gl.check(data)
 ```
 
-## 2. One signal
+The macro panel is the one input whose coverage differs by column. Real yields and
+breakeven inflation begin in January 2006, the UUP dollar fund in March 2007 and VIX in
+November 2010, so the full panel is complete only from May 2011. Each macro signal starts
+on the first day its own inputs exist; the closing lines of the check above list these
+dates.
 
-A signal turns a method into two daily numbers, both decided at the close:
+## Signal definition
 
-- a **score** in [-1, 1]: the method's view of gold (0 is neutral);
-- a **position** in [0, 1]: the GLD weight it would hold on its own.
+A signal maps information available at the close of day $t$ to two numbers:
 
-Vanessa's moving average vote looks at 765 moving average rules each day and holds GLD
-when more than half of them say "up".
+- a **score** $s_t \in [-1, 1]$, the method's view of gold, with 0 neutral;
+- a **position** $w_t \in [0, 1]$, the fraction of capital the method would hold in GLD
+  on its own, with the remainder in cash.
+
+The moving average vote evaluates 765 moving average rules each day. Rule $k$ is long when
+its fast average exceeds its slow average, and the vote holds GLD when more than half of
+the rules are long:
+
+$$
+w_t = \mathbb{1}\Big\{\tfrac{1}{765}\textstyle\sum_{k} \mathbb{1}\{\mathrm{SMA}_{f_k}(t) > \mathrm{SMA}_{s_k}(t)\} > 0.5\Big\}.
+$$
+
+As an example, if 520 of the 765 rules are long, the share is 0.68 and the vote holds GLD.
 
 ```{python}
 vote = gl.signal("trend", rule="vote")
 print(vote.describe())
 ```
 
-## 3. Run it out of sample
+## Out of sample evaluation
 
-`gl.run` fits the signal on training days and scores it only on days it has not seen.
-Walk forward means: for each year, train on every earlier year, then test on that year.
-Nothing from the future is used.
+`gl.run` fits a signal on training days and scores it only on days outside the training
+set. Under the walk forward protocol, each calendar year is a test fold whose training set
+is every earlier year in the window; no observation from the test year or later enters the
+fit.
 
-Toy example of the timing. A decision made at Monday's close is bought at Tuesday's open
-and held to Wednesday's open; moving from cash to fully invested costs 5 basis points.
+All strategies share one execution convention. A decision taken at the close of day $t$ is
+filled at the open of day $t+1$ and held until the open of day $t+2$, and every change in
+weight costs 5 basis points. The daily strategy return is therefore
+
+$$
+r^{\text{strat}}_{t+2} = w_t \left(\frac{O_{t+2}}{O_{t+1}} - 1\right) - c\,\lvert w_t - w_{t-1}\rvert, \qquad c = 0.0005 .
+$$
 
 ```{python}
 res = gl.run(vote, data, protocol="walk_forward", window="full")
 res.table()
 ```
 
-Every number has a twin for buy and hold on exactly the same days (`bh_cagr`,
-`bh_sharpe`), so the comparison is fair. `years_beating_bh` counts the calendar years the
-strategy made more than simply holding GLD.
+Each statistic is reported next to the same statistic for buy and hold on the identical
+days (`bh_cagr`, `bh_sharpe`). `years_beating_bh` counts the test years in which the
+strategy earned more than GLD itself.
 
 ```{python}
 fig = gl.plot.wealth(res, "walk_forward")
 ```
 
-## 4. Change one setting
+## Sensitivity to settings
 
-Every setting is an argument. A single, slower rule: buy when the 50 day average is above
-the 200 day average.
+Every setting of a signal is a keyword argument. The comparison below adds the slower
+single rule that holds GLD while the 50 day average is above the 200 day average.
 
 ```{python}
 slow = gl.signal("trend", rule="fixed", fast=50, slow=200, name="MA 50-200")
@@ -83,16 +107,17 @@ res2 = gl.benchmark([vote, slow], data, protocols=["walk_forward"], window="full
 res2.table()
 ```
 
-`docs/parameters.md` lists every setting of every signal.
+`docs/parameters.md` lists every setting of every signal with its default and effect.
 
-## 5. What would it hold today?
+## Current target weight
 
-`gl.today` fits on every day of the window and returns the weight after the latest close.
-GLEAMS does not place trades; this is the number a trading step would use.
+`gl.today` fits a signal on every day of the window and returns the weight it would hold
+after the latest close. GLEAMS places no orders; this number is the input a separate
+execution step would use.
 
 ```{python}
 gl.today(vote, data)
 ```
 
-Next: `02_signals_and_portfolios.qmd` runs every teammate's method and sizes positions by
-volatility.
+Vignette 2 (`02_signals_and_portfolios.qmd`) evaluates the full signal suite and
+introduces position sizing.

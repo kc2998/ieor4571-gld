@@ -310,7 +310,7 @@ The gap was in the source data: the Reuters gold report body is null in those ro
 
 **Decision.** Gold tone can use full text as well as headlines in every year. Flash alerts stay headline only. `body_source` marks the recovered rows, so any difference between archived and dataset text can be checked later.
 
-## Extension: April 2020 to today
+## Extension from April 2020 to the present
 
 All the News 2.0 ends in April 2020. The same kinds of news were collected for April 2020 to today and combined in `studies/news_corpus/03_news_2020_2026.qmd`:
 
@@ -323,7 +323,7 @@ All the News 2.0 ends in April 2020. The same kinds of news were collected for A
   - Macro news after 2020 is CNBC only. In 2016 to 2020 it was Reuters plus CNBC.
   - Days with no gold story are missing, not zero. Factiva through Columbia's library could fill the 2023 to 2024 gap; the list of missing days is in `collect_2020/missing_fulltext_days.csv`.
 
-## Known limitations
+## Limitations
 
 - **Fed core precision** is uncertain (0.5 to 0.85). Use it as a noisy attention count.
 - **Event categories** are keyword based and partly wrong (Olympics as terror).
@@ -332,7 +332,7 @@ All the News 2.0 ends in April 2020. The same kinds of news were collected for A
 - **Coverage ends April 2020.** Extending the sample needs another source (GDELT or a news API, see `02_news_sources.md`).
 - **Validation sizes are small** (50 gold, 30 macro). The precision figures have wide error bars; with 30 labels, ±0.15 is a fair rough guide.
 
-## Next steps
+## Further work
 
 1. Extend the news to 2020 to today: discover Reuters gold report and CNBC gold and Fed URLs (Wayback listings, CNBC sitemaps, GDELT), fetch them with the fill method, and check the 2019 to 2020 overlap against the dataset.
 2. Score sentiment for core gold stories (headlines and full text; FinBERT or a lexicon, per `02_news_sources.md`) and build the daily gold tone series.

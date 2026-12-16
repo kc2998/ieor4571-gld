@@ -1,8 +1,8 @@
-# Plan: market state dashboard and forecasting
+# Market state dashboard and forecasting: initial plan
 
 Status: draft, November 16, 2026
 
-## 1. Goal
+## Objective
 
 Build a daily picture of the gold market's "circumstance" from four domains, then test whether that picture helps forecast GLD.
 
@@ -21,7 +21,7 @@ The core idea is the **interplay** between domains, not each one alone. For exam
 - Bullish gold news with ETF outflows means the story is not being acted on.
 - Macro turning gold friendly while price is still in a downtrend could be an early turn.
 
-## 2. Overall design
+## Design
 
 ```text
  raw data (data/raw)
@@ -40,11 +40,11 @@ The core idea is the **interplay** between domains, not each one alone. For exam
 
 Sample period: 2015 to 2026, which matches `data/raw/GLD_daily_2015_2026.csv` and the start of GDELT 2.0 (February 2015).
 
-## 3. Domain plans
+## Information domains
 
-Each domain lists the sources, the features to build, and the first EDA question. "Available" means the first day we could have known the value, which is what the feature table must use.
+Each domain lists the sources, the features to build, and the first EDA question. "Available" denotes the first day on which the value could have been known, which is what the feature table must use.
 
-### Domain 1: Gold news
+### Gold news
 
 **Sources**
 
@@ -69,7 +69,7 @@ Each domain lists the sources, the features to build, and the first EDA question
 
 **First EDA question:** Does gold news sentiment lead GLD returns, or just describe them? Compare correlation with same day returns and with next 5 day returns, after controlling for lagged returns.
 
-### Domain 2: Macro conditions and macro news
+### Macroeconomic conditions and macroeconomic news
 
 **Market data (FRED, daily, available next morning)**
 
@@ -104,7 +104,7 @@ Each domain lists the sources, the features to build, and the first EDA question
 
 **First EDA question:** How stable is the gold vs real yield link? Compute a rolling 1 year correlation and beta. The link is widely reported to have weakened after 2022, so expect to see that and record when it happened.
 
-### Domain 3: Flows and liquidity (who is buying or selling)
+### Flows and liquidity
 
 | Signal | Source | Frequency | Available |
 |---|---|---|---|
@@ -127,7 +127,7 @@ COT is listed as optional because it was not one of the four chosen domains, but
 
 **First EDA question:** Do GLD creations follow price (performance chasing) or lead it? Cross correlate `gld_flow_5d` with past and future 5 day returns.
 
-### Domain 8: Price behavior and calendar
+### Price behaviour and calendar effects
 
 **Features**
 
@@ -138,7 +138,7 @@ COT is listed as optional because it was not one of the four chosen domains, but
 
 **Role:** These are the baseline features. Every model is fit twice, with and without domains 1 to 3, and the gain from adding them is the main result.
 
-## 4. Market state: putting the domains together
+## Combined market state
 
 ### Domain scores
 
@@ -167,7 +167,7 @@ Start with simple, explainable labels on a 3 × 2 grid:
 
 Then compare with data driven regimes (k means on the domain scores, or a 2 to 3 state hidden Markov model on returns and volatility). If the simple grid and the clusters agree, that is a useful check.
 
-### Dashboard (first version)
+### Dashboard, first version
 
 One page, refreshed from `data/processed/`:
 
@@ -178,7 +178,7 @@ One page, refreshed from `data/processed/`:
 
 Format: a Quarto page in `02_eda/market/` first; it can become a separate dashboard later.
 
-## 5. Forecasting
+## Forecasting
 
 **Targets**
 
@@ -198,7 +198,7 @@ Format: a Quarto page in `02_eda/market/` first; it can become a separate dashbo
 - Report accuracy, log loss and the backtest of a simple rule (long when P(up) > 0.55, else cash) against buy and hold, using the shared metrics in `local/strategy-options.md`.
 - Ablation table: baseline, + news, + macro, + flows, all. This is the headline result.
 
-## 6. Data alignment rules
+## Data alignment rules
 
 These are where most bugs will come from, so they apply to every source:
 
@@ -220,7 +220,7 @@ These are where most bugs will come from, so they apply to every source:
 | FOMC minutes | Meeting day | ~3 weeks later |
 | GPR monthly | Month | Early next month |
 
-## 7. Phases
+## Phases
 
 | Phase | Work | Output | Repo location |
 |---|---|---|---|
@@ -237,7 +237,7 @@ Phases 1 to 3 for macro, flows and price can start right away. News (phase 4) ta
 
 Suggested split for a team of four: one person per domain for phases 1 to 3, then everyone on phases 5 to 7.
 
-## 8. Proposed modules
+## Proposed modules
 
 ```text
 src/gleams/data/
@@ -257,15 +257,15 @@ src/gleams/features/
     state.py         # domain scores and state labels
 ```
 
-## 9. Open questions
+## Open questions
 
 - Does the professor allow external data beyond prices? The strategy options doc assumes FRED is fine.
 - Trade GLD only, or also gold futures? GLD keeps it simple and matches the existing data.
 - Is RavenPack on Columbia's WRDS? If yes, it can replace or check the GDELT pipeline.
-- Do we need a FRED API key, or is direct CSV download enough? (A key goes in `.env`.)
+- Whether a FRED API key is required, or direct CSV download suffices (a key is kept in `.env`).
 - WGC data needs a free Goldhub login and manual download; decide who owns refreshing it.
 
-## 10. Sources
+## Sources
 
 - Sinha and Khandait, "Impact of News on the Commodity Market: Dataset and Results": https://arxiv.org/abs/2009.04202
 - Gold headline dataset (Hugging Face mirror): https://huggingface.co/datasets/SaguaroCapital/sentiment-analysis-in-commodity-market-gold
@@ -281,6 +281,6 @@ src/gleams/features/
 - CFTC Commitments of Traders: https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm
 - ALFRED (vintage data): https://alfred.stlouisfed.org/
 
-## Changelog
+## Revision history
 
 - 2026-11-16: First draft covering domains 1, 2, 3 and 8.

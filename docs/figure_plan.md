@@ -1,6 +1,6 @@
 # Figure plan (on hold)
 
-Figures for the write-up, in research paper style. Not built yet. When we build them, each
+Planned figures for the written report, in the style of a research article; none is built yet. Each
 figure is a function in `src/gleams/plot/` called from `report/make_figures.py`, so a rerun
 of the pipeline rebuilds every figure. ★ marks the core set for the main text; the rest go
 in an appendix.

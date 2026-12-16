@@ -1,0 +1,13 @@
+name: readme_full
+description: >
+  The README results table for the full window: every signal preset, the volatility targeted
+  moving average vote and three ensembles of one signal per family, walk forward and
+  single split, against buy and hold.
+evaluate: {window: full, protocols: [walk_forward, single_split]}
+signals:
+  - group: all
+portfolios:
+  - {name: MA vote vol target, signals: [ma_vote], sizing: vol_target, vol_target: 0.15}
+  - {name: Ensemble equal, signals: [ma_vote, v2_ewma, top_detection, macro_yield_usd], combine: equal}
+  - {name: Ensemble inverse_vol, signals: [ma_vote, v2_ewma, top_detection, macro_yield_usd], combine: inverse_vol}
+  - {name: Ensemble factor, signals: [ma_vote, v2_ewma, top_detection, macro_yield_usd], combine: factor}

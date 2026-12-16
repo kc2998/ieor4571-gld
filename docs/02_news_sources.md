@@ -2,16 +2,16 @@
 
 Status: draft, November 16, 2026. Companion to `01_plan_market_state.md` (domains 1 and 2). The feasibility checks live in `02_eda/news/01_news_feasibility.qmd`.
 
-## Short answer
+## Summary
 
-No single free source gives us full text, gold specific, 2015 to 2026, with sentiment already attached. The realistic setup is:
+No single free source provides full text, specific to gold, for 2015 to 2026, with sentiment already attached. The realistic setup is:
 
 1. **Labels:** Kaggle gold headlines to train and test a gold sentiment scorer.
 2. **Volume and tone over time:** GDELT (DOC API timelines for a quick look, BigQuery GKG for full history).
 3. **Article text:** Guardian API (full text, free, 1999 to present) plus NYT Archive (headlines and abstracts).
 4. **Optional checks:** Alpha Vantage or Polygon/Massive, which come with sentiment built in but have shallow free history.
 
-## Options compared
+## Sources compared
 
 | Source | Content | History | Cost / limits | Sentiment included | Gold fit | Macro fit | Verdict |
 |---|---|---|---|---|---|---|---|
@@ -26,14 +26,14 @@ No single free source gives us full text, gold specific, 2015 to 2026, with sent
 | RavenPack via WRDS | Entity and event sentiment, relevance, novelty | 2000 onward | Free if Columbia has it | Yes | High (commodity entities) | High (global macro package) | Best option if available, ask the library |
 | NewsAPI.org, yfinance `.news` | Recent headlines | Weeks only | Free tiers | No | n/a | n/a | Not usable for backtests |
 
-Items marked "check" need confirming in the notebook before we rely on them.
+Items marked "check" require confirmation in the notebook before use.
 
-## Scoring options (turning text into numbers)
+## Text scoring methods
 
 | Scorer | What it is | Pros | Cons |
 |---|---|---|---|
 | Loughran McDonald dictionary | Finance word lists (positive, negative, uncertainty) | Transparent, fast, standard in finance research | Misses context ("gold falls less than feared") |
-| TF-IDF + logistic regression trained on Kaggle labels | Our own gold classifier | Tuned to gold headlines, cheap | Only as good as 10k sampled headlines |
+| TF-IDF + logistic regression trained on Kaggle labels | A gold specific classifier trained by the team | Tuned to gold headlines, cheap | Only as good as 10k sampled headlines |
 | FinBERT (`ProsusAI/finbert`) | BERT fine tuned on financial news | Good off the shelf, runs locally | Trained on equities, not gold; slower |
 | LLM zero shot | Prompt a model to label direction and topic | Handles nuance, can tag gold vs macro in one pass | Cost, needs care with reproducibility |
 
@@ -51,6 +51,6 @@ Plan: score the Kaggle test split with all four and keep the best one or two. GD
 - Loughran McDonald dictionary: https://sraf.nd.edu/loughranmcdonald-master-dictionary/
 - FinBERT: https://huggingface.co/ProsusAI/finbert
 
-## Changelog
+## Revision history
 
 - 2026-11-16: First draft.

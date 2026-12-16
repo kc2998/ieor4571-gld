@@ -46,25 +46,38 @@ def rule_signals(d):
 MACRO_RULES_DEFAULTS = dict(
     rule="ma_macro",      # "ma_50_200" | "yield_usd" | "ma_macro" | "regime_aware"
     rebalance_every=5,    # sessions between rebalances (Siyuan's primary: weekly = 5)
+    feature_rows="own",   # "own": start when this rule's inputs exist | "all": Siyuan's features_ready
 )
 _COLUMNS = {"ma_50_200": "MA_50_200", "yield_usd": "Yield_USD", "ma_macro": "MA_Macro",
             "regime_aware": "Regime_Aware"}
 
 
-def _ready(data) -> pd.Series:
-    m = data.macro
-    return m['features_ready'] & np.isfinite(m[RULE_FEATURES].astype(float)).all(axis=1)
+# Panel columns each rule reads. With feature_rows="own" a rule starts as soon as its own
+# inputs exist, so the trend rule is not held back by the later start of VIX.
+RULE_INPUTS = {
+    "ma_50_200": ("gld_ma_cross_50_200",),
+    "yield_usd": ("real_yield_chg_20d", "uup_ret_20d"),
+    "ma_macro": ("gld_ma_cross_50_200", "real_yield_chg_20d", "uup_ret_20d"),
+    "regime_aware": ("high_vix", "breakeven_inflation_chg_20d", "gld_ret_20d"),
+}
 
 
-def _macro_position(data, fitted, rule, rebalance_every):
+def _ready(data, rule, feature_rows) -> pd.Series:
+    own = data.macro_ready(RULE_INPUTS[rule])
+    return own & data.macro_ready() if feature_rows == "all" else own
+
+
+def _macro_position(data, fitted, rule, rebalance_every, feature_rows):
     from gleams.signals.base import hold_every
-    key = ("macro_rule_signals", rebalance_every)
+    key = ("macro_rule_signals", rule, rebalance_every, feature_rows)
     if key not in data.cache:
-        ready = _ready(data)
-        sig = rule_signals(data.macro.loc[ready]).reindex(data.close.index)
-        start = ready[ready].index.min()
-        data.cache[key] = sig.apply(lambda s: hold_every(s, rebalance_every, start))
-    return data.cache[key][_COLUMNS[rule]]
+        ready = _ready(data, rule, feature_rows)
+        rows = data.macro.loc[ready, RULE_FEATURES].astype(float).copy()
+        unused = [c for c in RULE_FEATURES if c not in RULE_INPUTS[rule]]
+        rows[unused] = 0.0   # placeholders; rule_signals checks every column, this rule reads none of them
+        sig = rule_signals(rows)[_COLUMNS[rule]].reindex(data.close.index)
+        data.cache[key] = hold_every(sig, rebalance_every, ready[ready].index.min())
+    return data.cache[key]
 
 
 def make_macro_rules(name=None, **params):
@@ -72,9 +85,13 @@ def make_macro_rules(name=None, **params):
     p = {**MACRO_RULES_DEFAULTS, **params}
     if p["rule"] not in _COLUMNS:
         raise ValueError(f"unknown macro rule {p['rule']!r}; options {sorted(_COLUMNS)}")
+    if p["feature_rows"] not in ("own", "all"):
+        raise ValueError("feature_rows must be 'own' or 'all'")
+    cols = RULE_INPUTS[p["rule"]] if p["feature_rows"] == "own" else None
     return Signal(name or f"Macro {_COLUMNS[p['rule']]}", "macro_rules", "Siyuan", "macro", p,
                   no_fit, _macro_position, needs=("macro",),
-                  note="trend, real yield, dollar and VIX regime rules")
+                  note="trend, real yield, dollar and VIX regime rules",
+                  extra={"macro_columns": cols})
 
 
 KINDS = {"macro_rules": (make_macro_rules, MACRO_RULES_DEFAULTS)}

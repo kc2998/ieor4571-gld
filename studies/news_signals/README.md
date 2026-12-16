@@ -1,17 +1,17 @@
 # News signals
 
-Owner: Kevin Chen
+**Owner.** Kevin Chen
 
-Question: What does gold news describe, and does any of it lead GLD?
+**Research question.** What gold news describes, and whether any of its content leads GLD returns.
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `news_conditions.qmd` | news as economic conditions, with market controls |
-| `news_text_models.qmd` | PLS, ridge and a neural network on news text |
-| `news_factor_model.qmd` | weekly news factor model with blocked CV |
+| `news_conditions.qmd` | News coverage as a measure of economic conditions, with market controls |
+| `news_text_models.qmd` | Partial least squares, ridge and neural network models of news text |
+| `news_factor_model.qmd` | Weekly news factor model with blocked cross validation |
 
+**Reproduction.** From the repository root: `uv run quarto render studies/news_signals/news_conditions.qmd`.
 
+**Outputs.** `results/` (not under version control). Results are reported in `docs/05_news_conditions_findings.md` to `docs/07_news_factor_model_findings.md`.
 
-Outputs: `results/` (not in git). Write-up: docs/05-07.
-
-In the package: preset news_tone.
+**Package equivalent.** preset `news_tone`.

@@ -1,8 +1,8 @@
-# Learning GLD moves from news text: findings
+# Models of GLD returns from news text
 
 Source notebook: `studies/news_signals/news_text_models.qmd`. Follows `05_news_conditions_findings.md`.
 
-## Question
+## Research question
 
 Instead of hand built features, can a model learn from the text itself (FinBERT embeddings or TF-IDF words) what moves GLD? Models: PLS, ridge, and a small neural network (one hidden layer of 64 units), compared with a market baseline.
 
@@ -37,7 +37,7 @@ Only gold headlines carry the signal; mixing in macro stories or using bodies di
 
 **4. The one in sample forward lead fails the holdout.** 20 days of headlines as TF-IDF with ridge reached R2 2.6% on `f20` (IC 0.13, positive in 6 of 7 years) but HAC t only 1.7. Its words mix reversal language ("gold drops", "worst month" before rebounds) with calendar and era words. On 2025 to 2026 its IC is 0.01 (`f5`) and -0.05 (`f20`).
 
-## Takeaways
+## Conclusions
 
 * Use text for the *descriptive* market state (why gold moved today), where it is strong and adds to prices.
 * Do not expect a daily forecasting edge from headline text with any of these models; ridge beats PLS here, and a small neural network helps only for the strong describing signal.

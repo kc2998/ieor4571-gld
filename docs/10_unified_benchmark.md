@@ -6,9 +6,9 @@
 
 First proposed on branch `eval/unified-benchmark`.
 
-## Why
+## Motivation
 
-Each method on `main` was tested its own way, so the numbers can't be compared:
+Each method on `main` was tested its own way, so the numbers cannot be compared:
 
 | Method | Owner | Train / select | Test | Fill | Price file |
 |---|---|---|---|---|---|
@@ -19,7 +19,7 @@ Each method on `main` was tested its own way, so the numbers can't be compared:
 
 Each test is also a single cut, so one good or bad stretch of years decides the result.
 
-## What changed
+## Changes from the original studies
 
 The core of every method now lives in `src/gleams/signals/`, one module per method. The rule
 and model code was moved, not rewritten. Each teammate's experiment script imports it
@@ -44,7 +44,7 @@ New: `src/gleams/signals/base.py` (interface), `src/gleams/data/market.py` (one 
 container), `src/gleams/evaluate/protocols.py`, `src/gleams/evaluate/benchmark.py`,
 `gleams benchmark` (was `05_backtest/run_benchmark.py`), `tests/test_benchmark.py`.
 
-## The interface
+## Common interface
 
 A strategy is two functions:
 
@@ -97,7 +97,7 @@ Shared conventions:
 - Hansen SPA per protocol: the chance that the best strategy's edge over buy and hold
   is luck, after counting how many strategies were tried.
 
-## Checks
+## Validation checks
 
 - **Vanessa, moving average and volatility timing**: reran `studies/moving_average/moving_average.py`
   and `studies/volatility_timing/volatility_timing.py` on real data before and after the move. All 11
@@ -116,7 +116,7 @@ Shared conventions:
   forecasts before 2017 are out of sample here (first fit ends 2008) so the GARCH
   threshold moves from 16.9% to 17.3%.
 
-## First results (price strategies only)
+## Initial results, price based strategies
 
 Out of sample, next open fills, buy and hold on the same days. CAGR in %.
 
@@ -146,7 +146,7 @@ strategies beats buy and hold by more than luck. Volatility targeting (V2) keeps
 hold's return with a smaller drawdown in the recent window, but that does not hold up
 over 2009-2026.
 
-## To finish before merging
+## Outstanding work at the time of writing
 
 1. **Siyuan**: build `data/processed/technical_macro_features.parquet` (needs the FRED
    key in `.env`), run `run_macro_final_test.py` to confirm the published table, then

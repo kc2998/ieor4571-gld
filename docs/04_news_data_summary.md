@@ -4,7 +4,7 @@ What the project's news data holds, January 2016 to November 2026. All numbers c
 
 How the data was built is in `03_news_qc_report.md` (method and every decision), `studies/news_corpus/02_all_the_news_qc.qmd` (2016 to 2020) and `studies/news_corpus/03_news_2020_2026.qmd` (2020 to today).
 
-## At a glance
+## Overview
 
 | | |
 |---|---|
@@ -15,7 +15,7 @@ How the data was built is in `03_news_qc_report.md` (method and every decision),
 | Fed core stories | **18,362** |
 | Trading days with a core gold story | 100% in 2016 to 2022, 81% to 93% from 2023 |
 
-## 1. Sources
+## Sources
 
 | Period | Source | What it gives | File (in `data/processed/`) |
 |---|---|---|---|
@@ -26,7 +26,7 @@ How the data was built is in `03_news_qc_report.md` (method and every decision),
 
 Where the 2020 onward rows come from: CNBC sitemap 13,535 · Reuters sitemap 5,917 · Kitco 1,573 (1,292 Reuters reposts, 281 Kitco's own) · Wayback copies of Reuters 72.
 
-## 2. Stories per year and outlet
+## Stories by year and outlet
 
 | Year | Reuters | CNBC | NYT | Business Insider | Economist | Kitco | **Total** |
 |---|---|---|---|---|---|---|---|
@@ -45,7 +45,7 @@ Where the 2020 onward rows come from: CNBC sitemap 13,535 · Reuters sitemap 5,9
 
 NYT, Business Insider and the Economist exist only in All the News (to April 2020). Reuters falls after 2023 because its sitemaps end in October 2023; from then on Reuters gold stories come only through Wayback copies and Kitco reposts, and Reuters macro stories are not available. Story counts are not comparable across these source changes: use shares within each period, not raw counts.
 
-## 3. Categories
+## Categories
 
 A story can carry several flags (1,095 stories are both gold and macro).
 
@@ -88,7 +88,7 @@ Precision from hand labels: gold core about 93%, gold broad about 89% gold relat
 
 Gold news is essentially Reuters (76% of core gold) plus CNBC; the other outlets mention gold mostly in passing. Fed news is mostly CNBC (60%) and Reuters, and after April 2020 it is CNBC only.
 
-## 4. Where core gold stories come from
+## Sources of core gold stories
 
 | Year | Reuters daily gold report | CNBC gold desk | SPOT GOLD flash alerts | Other gold stories (body rule) |
 |---|---|---|---|---|
@@ -106,7 +106,7 @@ Gold news is essentially Reuters (76% of core gold) plus CNBC; the other outlets
 
 The Reuters daily gold report (`PRECIOUS-Gold ...`) is the backbone: it says what gold did that day and why. Its count rises in 2019 to 2022 because those sources keep each update of the day's report. CNBC's gold desk existed until 2020; after that, CNBC gold stories are occasional features. Core gold stories per trading day: 3.4 to 6.3 in 2016 to 2023, 1.7 to 2.8 from 2024.
 
-## 5. Coverage: share of GLD trading days with news
+## Coverage of GLD trading days
 
 | Year | Trading days | Core gold story | Reuters gold report | Core gold with full text | Fed core story |
 |---|---|---|---|---|---|
@@ -124,7 +124,7 @@ The Reuters daily gold report (`PRECIOUS-Gold ...`) is the backbone: it says wha
 
 The weakest stretch is October 2023 to September 2024 (60% to 81% of days by quarter): Reuters' sitemaps end in October 2023 and Kitco's reposts only become regular in late 2024. A day without a gold story is missing data, not a quiet day. Headlines exist for every story; full text exists for 96% of core gold stories in 2016 to 2020 and 71% from 2020 on (median length about 2,500 and 1,960 characters).
 
-## 6. Why gold moved: driver tags
+## Driver tags
 
 Share of core gold stories whose headline or opening mentions each driver:
 
@@ -145,7 +145,7 @@ Share of core gold stories whose headline or opening mentions each driver:
 
 The tags follow known history: the 2018 to 2019 trade war, COVID in 2020, inflation and the Fed hiking cycle in 2021 to 2024, tariffs in 2025, and rising geopolitical tension in 2026. The dollar and the Fed are the most frequent drivers overall.
 
-## 7. Event shocks (2016 to April 2020)
+## Event shocks, 2016 to April 2020
 
 Days with a sudden burst of headline words (a word at 5 times its usual share of headlines, seen in 2 or more outlets), sized by how many extra headlines it produced. 375 shock days (in `atn_events_daily.parquet`):
 
@@ -162,7 +162,7 @@ Days with a sudden burst of headline words (a word at 5 times its usual share of
 
 Categories come from keywords in the surrounding headlines and are partly noisy (for example, an Olympics burst labeled terror). Gold headlines mention the event on half of trade shock days and a third of disease days, almost never for terror or disasters. Extending event shocks past April 2020 is still to do.
 
-## 8. Caveats
+## Limitations
 
 - **Source changes at April 2020 and October 2023.** Outlets and collection methods differ by period, so raw counts and attention shares change level at those dates. Standardize within each period.
 - **Macro news after April 2020 is CNBC only**, against Reuters and CNBC before.
@@ -170,7 +170,7 @@ Categories come from keywords in the surrounding headlines and are partly noisy 
 - **Missing days are missing**, not zero, especially in October 2023 to September 2024.
 - **Timing:** sources without a publication time are assigned to the next trading day, so a story can never leak into an earlier day.
 
-## How to load
+## Loading the data
 
 ```python
 from gleams.features.news import load_articles

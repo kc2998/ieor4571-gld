@@ -74,7 +74,7 @@ def today(obj, data: MarketData | None = None, window=None) -> dict:
     data = data or load()
     win = WINDOWS[window or config("evaluate.window")]
     idx = data.close.index
-    train = pd.Series((idx >= pd.Timestamp(win.start)) & (idx >= data.available_from(obj.needs)), index=idx)
+    train = pd.Series((idx >= pd.Timestamp(win.start)) & (idx >= data.start_of(obj)), index=idx)
     weight, fitted = obj.run(data, train)
     score = obj.score(data, fitted)
     return {"strategy": obj.name, "as_of": idx[-1].date(), "weight": round(float(weight.iloc[-1]), 4),

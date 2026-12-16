@@ -75,7 +75,7 @@ def check(data=None, verbose: bool = True) -> pd.DataFrame:
         rng = ""
         if present:
             if name == "macro":
-                obj = obj[obj["features_ready"]]
+                obj = obj.drop(columns=[c for c in obj.columns if not pd.api.types.is_float_dtype(obj[c])])
             if name == "news":
                 from gleams.features.news_topics import NEWS_FEATURES
                 obj = obj[NEWS_FEATURES]
@@ -91,4 +91,12 @@ def check(data=None, verbose: bool = True) -> pd.DataFrame:
         print(out.drop(columns="how_to_build").to_string(index=False))
         print(f"\n{len(PRESETS) - len(skipped)} of {len(PRESETS)} signals can run"
               + (f"; skipped until their data exists: {', '.join(skipped)}" if skipped else ""))
+        if data.macro is not None:
+            ready = data.macro_ready()
+            print(f"\nMacro panel: every feature present from {ready[ready].index.min().date()} "
+                  "(features_ready). Each macro signal starts when its own inputs exist:")
+            for p in PRESETS:
+                sig = signal(p)
+                if "macro" in sig.needs:
+                    print(f"  {p:<20} {data.start_of(sig).date()}")
     return out

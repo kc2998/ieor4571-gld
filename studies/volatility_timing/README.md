@@ -1,18 +1,18 @@
 # Volatility timing
 
-Owner: Vanessa Zhong
+**Owner.** Vanessa Zhong
 
-Question: Does holding less GLD when its forecast volatility is high (EWMA or GARCH) improve risk-adjusted returns?
+**Research question.** Whether reducing the GLD position when forecast volatility is high, with EWMA or GARCH forecasts, improves risk adjusted returns.
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `volatility_timing.py` | V1 (binary filter), V2 (vol targeting), V3, EWMA and GARCH, train 2005-2016, test 2017-2026 |
-| `significance.py` | bootstraps and SPA |
-| `bootstrap_plots.py` | bootstrap distribution figures |
-| `sensitivity.py` | V3 with vol targets of 15%, 10% and 7% |
+| `volatility_timing.py` | Rules V1 (binary filter), V2 (volatility targeting) and V3 (both), with EWMA and GARCH forecasts; training 2005 to 2016, test 2017 to 2026 |
+| `significance.py` | Bootstrap inference and Hansen's SPA test |
+| `bootstrap_plots.py` | Figures of the bootstrap distributions |
+| `sensitivity.py` | Rule V3 with volatility targets of 15%, 10% and 7% |
 
-Run from the repo root, e.g. `uv run python studies/volatility_timing/volatility_timing.py`
+**Reproduction.** From the repository root: `uv run python studies/volatility_timing/volatility_timing.py`.
 
-Outputs: `results/volatility_timing/` (not in git). Write-up: report/sections/volatility_timing_results.md.
+**Outputs.** `results/volatility_timing/` (not under version control). Results are reported in `report/sections/volatility_timing_results.md`.
 
-In the package: presets v1_ewma, v1_garch, v2_ewma, v2_garch; vol targeting is also `gl.portfolio(..., sizing="vol_target")`.
+**Package equivalent.** presets `v1_ewma`, `v1_garch`, `v2_ewma`, `v2_garch`; volatility targeting is also available as a sizing rule, `gl.portfolio(..., sizing="vol_target")`.

@@ -54,7 +54,7 @@ def run_protocol(objects, data, window: Window, protocol: str, execution: str = 
             row = dict(protocol=protocol, fold=fold.label, strategy=o.name)
             if not data.has(o.needs):
                 continue
-            start = data.available_from(o.needs)
+            start = data.start_of(o)
             train = fold.train & (idx >= start)
             test = fold.test & (idx >= start)
             if train.sum() < MIN_TRAIN_DAYS or test.sum() == 0:

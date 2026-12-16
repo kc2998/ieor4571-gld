@@ -1,8 +1,8 @@
-# 09 Top detection and the accumulate/offload strategy
+# Top detection and the accumulate and offload strategy
 
 Kevin's strategy idea: accumulate GLD while the 21-week SMA is below the 50-week SMA (oversold), and offload near tops. This doc covers the supervised top models that decide when to offload, and what each one adds. Every number below comes from `studies/top_detection/run_top_detection.py` (full settings).
 
-## Run it
+## Reproduction
 
 ```bash
 uv run python src/gleams/data/sources/download_gld_daily.py                      # once: daily GLD from Nov 2004
@@ -25,13 +25,13 @@ Outputs: `results/top_detection/*.csv` (gitignored) and `report/figures/top_dete
 | `src/gleams/topmodel/news.py` | Weekly FinBERT headline embeddings and the contrastive news head |
 | `src/gleams/topmodel/strategy.py` | Walk-forward signals and the weekly backtest |
 
-## Setup in one paragraph
+## Problem definition
 
 A **top** is a zigzag high followed by a fall of at least 5% (69 since Oct 2006). The model's job is the **lead label**: flag the 2 weeks *before* each top. Only **candidate weeks** (within 6% of the 13-week high) are scored, so the model must tell a top from a rally that keeps going. **CV** deals whole rally episodes into 5 folds, purges 3 weeks around each held-out block, and repeats over 5 random deals. Feature choice happens **inside each training fold** (stability selection: 60 episode bootstraps of an L1 logistic, keep features picked in at least 60% with one sign), followed by a **Bayesian logistic** fit.
 
 Example of a lead week: GLD up 9% in 4 weeks, the spread jumping this week, volume twice its 26-week average. Two weeks later it tops and falls 10%.
 
-## Top types
+## Types of top
 
 K-means on each top's shape (26-week run-up, 4-week speed, volume, spread, volatility):
 
@@ -41,7 +41,7 @@ K-means on each top's shape (26-week run-up, 4-week speed, volume, spread, volat
 | rally | 34 | ordinary uptrend high, run-up about 16% |
 | bear bounce | 19 | lower high inside a downtrend, spread below zero |
 
-## Held-out detection, 2006-2026
+## Held out detection, 2006 to 2026
 
 | Model | PR-AUC (base rate) | Tops flagged | Lead | False signal weeks/yr | Shift null |
 |---|---|---|---|---|---|
@@ -56,7 +56,7 @@ Features the folds keep (share of fold fits):
 
 Rally tops alone are close to unpredictable (tested separately; PR-AUC 0.15 vs 0.08 base).
 
-## News, 2016-2026
+## News features, 2016 to 2026
 
 The news head: weekly mean FinBERT headline embedding (gold articles), PCA to 16 components, L2 logistic, fit inside each training fold.
 
@@ -70,7 +70,7 @@ The average beats price alone in every deal. Shifting the news scores out of tim
 
 **Pre-top vs post-top head** (descriptive only): weeks just before a top vs weeks just after are separable with held-out ROC-AUC 0.75. The most "pre-top" headlines are records and safe-haven rushes ("Spot gold hits record high", "Gold shatters $4,000 milestone… investors rush to safety"). The most "post-top" ones are miner cutbacks (writedowns, closures, lower output). Post-top news partly reports the fall itself, so this head is not used for trading. See `pre_vs_post_headlines.csv`.
 
-## News refinement (Dec 7): what was tried on top of the frozen head
+## Refinements of the news head (December 7)
 
 All scored on the same task (lead weeks vs all other candidate weeks, 2016-2026, 5 deals). The frozen weekly headline head (PR-AUC 0.268) stayed best.
 
@@ -88,7 +88,7 @@ Where news helps most: the **pooled** news head rank-averaged with the **blow-of
 
 Tried and dropped: fine-tuning FinBERT on the lead contrast (top 4 layers, fold by fold) scored PR-AUC 0.241 against 0.288 for the frozen head on the same folds, and added nothing in the rank average (0.339 vs 0.340).
 
-## Custom news representations (Dec 7): built from the math up
+## Custom news representations (December 7)
 
 Same task and CV. None beat the frozen weekly headline head (0.268), but they explain where the news signal comes from.
 
@@ -108,7 +108,7 @@ What this shows:
 - The pre-top vocabulary is an outside shock plus a safe-haven rush (brexit, pandemic, virus, stimulus, Greenland, record, safety, rush, fears, first time). Rallies that continue are routine macro (data, Fed, jobs data, inflation data, ECB). Learned models memorize the event names, which do not repeat.
 - The binding constraint is sample size (54 lead weeks, 32 tops since 2016), not the method. More history: `src/gleams/data/sources/collect_news_history.py` adds 2006 to 2015 (Reuters daily gold reports from the Wayback Machine plus hand-labelled gold headlines). The labelled headlines alone (about 8 a week) gave no top signal (PR-AUC 0.16 vs a 0.165 base rate); the Reuters reports are still to be tested.
 
-## A purpose-built news framework (Dec 7): design, math and result
+## A dedicated news framework (December 7)
 
 Design: supervise from prices where top labels are scarce, stop the model from winning by memorizing one event, and let news act where price is ambiguous. All parts fit inside the training fold; same evaluation as above.
 
@@ -128,7 +128,7 @@ What the framework established:
 - Price plus news plateaus at PR-AUC 0.33 (2.7 times the base rate) whatever the fusion. The current rank average stays in the code; the joint model is within its noise.
 - What can move the ceiling: more labelled history (Reuters gold coverage 2006-2015 would roughly double the tops), new information that is not a description of price (positioning, ETF flows). Fine-tuning the text encoder on this contrast did not help (0.241 vs 0.288 for the frozen head).
 
-## Strategy (walk-forward: each year's model sees only tops known 13 weeks before the year starts)
+## Trading strategy, walk forward
 
 Rule: neutral 100%; sell 25% per sell week (spread above 12%, or the 10%+ top model at or above the 90th percentile of its own past scores); buy straight back to 100% on a new 4-week closing high; +5% a week while the 21w SMA is below the 50w SMA (accumulate); otherwise drift toward 100% at 5% a week; 5 bp per change.
 
@@ -146,7 +146,7 @@ Rule: neutral 100%; sell 25% per sell week (spread above 12%, or the 10%+ top mo
 
 The top model is the first rule to reduce the 2013-15 bear market drawdown, and it raises Sharpe in all three windows. In the 2016+ bull market it gives up a little return for a smaller drawdown.
 
-## Tried and dropped (not in the code)
+## Approaches tested and discarded
 
 | Idea | Why it was dropped |
 |---|---|

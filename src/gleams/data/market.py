@@ -69,11 +69,20 @@ class MarketData:
     def missing(self, needs: tuple[str, ...]) -> list[str]:
         return [n for n in needs if getattr(self, n) is None]
 
-    def available_from(self, needs: tuple[str, ...]) -> pd.Timestamp:
-        """First date on which every input a signal needs exists."""
+    def macro_ready(self, columns=None) -> pd.Series:
+        """Days on which the given macro panel columns are all finite. Without columns,
+        Siyuan's own flag: every feature of the panel is present (features_ready)."""
+        m = self.macro
+        if columns is None:
+            return m["features_ready"]
+        return pd.Series(np.isfinite(m[list(columns)].astype(float)).all(axis=1), index=m.index)
+
+    def available_from(self, needs: tuple[str, ...], macro_columns=None) -> pd.Timestamp:
+        """First date on which every input a signal needs exists. For macro signals,
+        macro_columns narrows the check to the panel columns the signal reads."""
         start = self.close.index[0]
         if "macro" in needs and self.macro is not None:
-            start = max(start, self.macro.index[self.macro["features_ready"]].min())
+            start = max(start, self.macro.index[self.macro_ready(macro_columns)].min())
         if "news" in needs and self.news is not None:
             start = max(start, self.news.dropna(subset=NEWS_FEATURES, how="all").index.min())
         if "assets" in needs and self.assets is not None:
@@ -81,6 +90,11 @@ class MarketData:
         if "tone" in needs and self.tone is not None:
             start = max(start, self.tone["tone"].first_valid_index())
         return start
+
+    def start_of(self, obj) -> pd.Timestamp:
+        """First date on which a signal or portfolio has its inputs."""
+        cols = getattr(obj, "extra", {}).get("macro_columns") if hasattr(obj, "extra") else None
+        return self.available_from(obj.needs, cols)
 
     def __repr__(self) -> str:
         parts = [f"prices {self.close.index[0].date()} to {self.close.index[-1].date()}"]

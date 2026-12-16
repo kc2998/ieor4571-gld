@@ -1,10 +1,10 @@
-# News as economic conditions around gold: findings
+# News as a measure of economic conditions around gold
 
 Source notebook: `studies/news_signals/news_conditions.qmd` (exploration on 2016 to 2024; 2025 to 2026 held out and looked at once). Daily features saved to `data/processed/news_conditions_daily.parquet`.
 
-## Question
+## Research question
 
-Sentiment mixes what happened to gold with what the economy looks like. We built daily news *conditions* (tone, attention to each gold driver, Fed stance, news regimes) and asked of each:
+Sentiment mixes what happened to gold with what the economy looks like. Daily news *conditions* (tone, attention to each gold driver, Federal Reserve stance, news regimes) were constructed, and each was examined for the following:
 
 1. **Describe:** does it line up with the GLD move the stories were written about?
 2. **Beyond markets:** does it survive same day moves in real yields, the 2 year yield, breakevens, the dollar, the S&P 500 and VIX?
@@ -24,7 +24,7 @@ Timing: news with `trade_date = t` is usable from t (publication day + 1), descr
 | Scaling | Every feature z scored within three source periods (to Mar 2020, Apr 2020 to Sep 2023, Oct 2023 on) |
 | Inference | Newey-West t with lags = horizon; Benjamini-Hochberg FDR across each screen |
 
-## Main results
+## Results
 
 **1. News mostly describes the day.**
 
@@ -58,13 +58,13 @@ All four keep their sign out of sample; only the Fed count is significant there,
 
 **5. A rules based Fed stance works as a measure but not as a gold signal.** Hawkish minus dovish word counts on Fed stories track the 20 day change in the 2 year yield (corr 0.34, positive in 7 of 9 years) yet add nothing for gold beyond markets (|t| at most 1.0).
 
-## What to carry forward
+## Implications
 
 * Into the walk forward forecasting step: 20 day dollar, data and equity attention, and the 20 day Fed story count, judged against a momentum plus markets baseline.
 * Into the market state dashboard: gold tone and driver attention as *descriptive* panels (why gold moved), regimes as a condition label, Fed stance as context.
 * Not worth carrying as forecasters: tone features and regime dummies.
 
-## Caveats
+## Limitations
 
 * Attention signals are modest (dev t about 2.6 to 3.2) and the holdout is short (about 460 days).
 * Fed and macro tiers come only from CNBC; the Oct 2023 to Sep 2024 gold coverage gap lowers tone coverage to 0.77 of days in the last period.

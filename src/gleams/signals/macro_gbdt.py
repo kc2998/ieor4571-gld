@@ -96,13 +96,14 @@ GBDT_DEFAULTS = dict(
     features="technical_macro",  # "technical_only" | "macro_only" | "technical_macro"
     horizon=5,                   # sessions ahead the classifier predicts (Siyuan: 1 or 5)
     threshold=THRESHOLD,         # long when P(up) >= threshold
+    feature_rows="own",          # "own": rows where this group's features exist | "all": Siyuan's features_ready
     **PARAMS,                    # sklearn GradientBoostingClassifier settings (Siyuan's)
 )
 
 
-def _ready(data, cols) -> pd.Series:
-    m = data.macro
-    return m['features_ready'] & np.isfinite(m[cols].astype(float)).all(axis=1)
+def _ready(data, cols, feature_rows="own") -> pd.Series:
+    own = data.macro_ready(cols)
+    return own & data.macro_ready() if feature_rows == "all" else own
 
 
 def _labels(data, h):
@@ -112,7 +113,7 @@ def _labels(data, h):
     return fwd.gt(0).astype(int), fwd
 
 
-def _gbdt_fit(data, train, features, horizon, threshold, **gb):
+def _gbdt_fit(data, train, features, horizon, threshold, feature_rows, **gb):
     from sklearn.ensemble import GradientBoostingClassifier
     cols = FEATURE_GROUPS[features]
     y, fwd = _labels(data, horizon)
@@ -120,17 +121,17 @@ def _gbdt_fit(data, train, features, horizon, threshold, **gb):
     # Purge: the decision day and every day its label spans must be training days.
     span_ok = (t.astype(float)[::-1].rolling(horizon + 2, min_periods=horizon + 2).min()[::-1]
                .fillna(0).astype(bool))
-    rows = _ready(data, cols) & span_ok & fwd.notna()
+    rows = _ready(data, cols, feature_rows) & span_ok & fwd.notna()
     if y[rows].nunique() != 2:
         raise ValueError('Training labels require both classes')
     model = GradientBoostingClassifier(**gb).fit(data.macro.loc[rows, cols], y[rows])
     return {"model": model, "fit_rows": int(rows.sum())}
 
 
-def _prob(data, fitted, features, horizon):
+def _prob(data, fitted, features, horizon, feature_rows):
     from gleams.signals.base import hold_every
     cols = FEATURE_GROUPS[features]
-    ready = _ready(data, cols)
+    ready = _ready(data, cols, feature_rows)
     prob = pd.Series(np.nan, index=data.close.index)
     prob[ready] = fitted["model"].predict_proba(data.macro.loc[ready, cols])[:, 1]
     if horizon > 1:
@@ -138,13 +139,13 @@ def _prob(data, fitted, features, horizon):
     return prob
 
 
-def _gbdt_position(data, fitted, features, horizon, threshold, **gb):
-    p = _prob(data, fitted, features, horizon)
+def _gbdt_position(data, fitted, features, horizon, threshold, feature_rows, **gb):
+    p = _prob(data, fitted, features, horizon, feature_rows)
     return p.ge(threshold).astype(float).where(p.notna()).fillna(0.0)
 
 
-def _gbdt_score(data, fitted, features, horizon, threshold, **gb):
-    return (2 * (_prob(data, fitted, features, horizon) - threshold)).fillna(0.0)
+def _gbdt_score(data, fitted, features, horizon, threshold, feature_rows, **gb):
+    return (2 * (_prob(data, fitted, features, horizon, feature_rows) - threshold)).fillna(0.0)
 
 
 def make_gbdt(name=None, **params):
@@ -152,9 +153,13 @@ def make_gbdt(name=None, **params):
     p = {**GBDT_DEFAULTS, **params}
     if p["features"] not in FEATURE_GROUPS:
         raise ValueError(f"unknown feature group {p['features']!r}")
+    if p["feature_rows"] not in ("own", "all"):
+        raise ValueError("feature_rows must be 'own' or 'all'")
+    cols = tuple(FEATURE_GROUPS[p["features"]]) if p["feature_rows"] == "own" else None
     return Signal(name or f"GBDT {p['features']} {p['horizon']}d", "gbdt", "Siyuan", "macro", p,
                   _gbdt_fit, _gbdt_position, _gbdt_score, needs=("macro",),
-                  note="gradient boosted direction classifier on technical and macro features")
+                  note="gradient boosted direction classifier on technical and macro features",
+                  extra={"macro_columns": cols})
 
 
 KINDS = {"gbdt": (make_gbdt, GBDT_DEFAULTS)}

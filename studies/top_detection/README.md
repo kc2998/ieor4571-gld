@@ -1,15 +1,15 @@
 # Top detection
 
-Owner: Kevin Chen
+**Owner.** Kevin Chen
 
-Question: Can GLD tops be flagged in advance from price features and headlines, and does trimming exposure on those calls help?
+**Research question.** Whether GLD tops can be identified in advance from price features and headlines, and whether reducing exposure on those identifications improves the return profile.
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `run_top_detection.py` | held-out detection CV, news head, walk-forward signals and the accumulate/offload backtest (`--quick` for a short run) |
+| `run_top_detection.py` | Held out detection by cross validation, the news head, walk forward signals and the accumulate and offload backtest (`--quick` for a short run) |
 
-Run from the repo root, e.g. `uv run python studies/top_detection/run_top_detection.py`
+**Reproduction.** From the repository root: `uv run python studies/top_detection/run_top_detection.py`.
 
-Outputs: `results/top_detection/, report/figures/top_detection/` (not in git). Write-up: docs/09_top_detection.md.
+**Outputs.** `results/top_detection/` and `report/figures/top_detection/` (not under version control). Results are reported in `docs/09_top_detection.md`.
 
-In the package: presets top_detection, spread_rule (internals in gleams.topmodel).
+**Package equivalent.** presets `top_detection`, `spread_rule`; internals in `gleams.topmodel`.

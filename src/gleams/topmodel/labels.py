@@ -8,7 +8,6 @@ Types come from k-means (k=3) on each top's shape and are named by profile:
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from .data import zigzag

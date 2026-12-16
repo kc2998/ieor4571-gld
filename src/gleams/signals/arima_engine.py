@@ -1,6 +1,5 @@
 """Fei Xue's causal ARIMA forecasts and GLD/cash backtest (moved unchanged from
 studies/arima/scripts/gld_arima.py, which now re-exports it). Returns are fractions."""
-from pathlib import Path
 import warnings
 import numpy as np
 import pandas as pd

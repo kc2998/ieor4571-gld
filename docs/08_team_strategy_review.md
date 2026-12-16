@@ -1,4 +1,4 @@
-# Team strategies: state of testing (December 7, 2026)
+# Review of team strategies under a common backtest (December 7, 2026)
 
 A side by side review of every strategy the team has pushed to GitHub so far, rebuilt from each person's own code or saved output and scored under one backtest. Use it as the reference for what has been tried, how each rule makes its decisions, and how they compare.
 
@@ -13,7 +13,7 @@ Figures live in `report/figures/team_strategies/` (committed); the two CSV table
 5. [Reproduction notes and open questions for teammates](#5-reproduction-notes-and-open-questions)
 6. [Files](#6-files)
 
-## 1. Scope and common backtest
+## Scope and common backtest
 
 | Item | Choice |
 |---|---|
@@ -34,7 +34,7 @@ This is Vanessa's engine (`src/gleams/backtest/engine.py`). Each person's own wr
 | Yutong | `Fei-arima-gld` (notebook 03) | ARIMAX(1,0,1) with lagged silver and dollar returns |
 | Siyuan | `eda/macro_factors` | MA 50/200, real yield + dollar, MA 50/200 x macro, VIX regime, boosted trees (technical features, 5 day) |
 
-## 2. Results
+## Results
 
 | Strategy | Total return | Sharpe | Worst drawdown | Switches | Time in GLD |
 |---|---|---|---|---|---|
@@ -66,11 +66,11 @@ This is Vanessa's engine (`src/gleams/backtest/engine.py`). Each person's own wr
 
 **Context for the window.** GLD rose from $190.72 on 2 January 2024 to a peak of $495.90 on 29 January 2026 (2.6 times), then fell 10.3% on 30 January 2026 (the largest daily move in the window; the next largest falls were -6.4% on 21 October 2025 and -4.5% on 3 March 2026) and ended the window at $365.17. Any strategy's result here is mostly about how it handled the rally and that crash.
 
-## 3. Strategy by strategy
+## Individual strategies
 
 Each entry gives the rule, its result in the common backtest, and a few trades with the values that triggered them. "Decided" is the close at which the trade is made.
 
-### 3.1 Vanessa: MA 1-10
+### Moving average 1–10 (Vanessa Zhong)
 
 **Rule.** Hold GLD tomorrow when today's close is above its 10 day simple moving average; otherwise cash. Chosen before looking at GLD data (from a published study).
 
@@ -84,7 +84,7 @@ Each entry gives the rule, its result in the common backtest, and a few trades w
 
 Figure: `vanessa_moving_average.png`, panel a.
 
-### 3.2 Vanessa: MA ensemble vote
+### Moving average vote (Vanessa Zhong)
 
 **Rule.** Compute 765 moving average rules (45 plain fast vs slow window pairs from 1 to 50 days, plus each with a band, delay or minimum hold filter). Hold GLD when more than half say "in".
 
@@ -99,7 +99,7 @@ Figure: `vanessa_moving_average.png`, panel a.
 
 Figure: `vanessa_moving_average.png`, panels b and c.
 
-### 3.3 Vanessa: volatility filter V1
+### Volatility filter V1 (Vanessa Zhong)
 
 **Rule.** Forecast tomorrow's volatility as an exponentially weighted standard deviation of daily returns (half life 20 days, annualised). Hold GLD when the forecast is at or below its 2005 to 2016 median, 16.8%; otherwise cash.
 
@@ -114,7 +114,7 @@ Figure: `vanessa_moving_average.png`, panels b and c.
 
 Figure: `vanessa_volatility.png`, panels a and b.
 
-### 3.4 Vanessa: volatility target V2
+### Volatility target V2 (Vanessa Zhong)
 
 **Rule.** Same forecast. Hold min(1, 19.6% / forecast) of the portfolio in GLD, where 19.6% is GLD's 2005 to 2016 realised volatility.
 
@@ -127,7 +127,7 @@ Figure: `vanessa_volatility.png`, panels a and b.
 
 Figure: `vanessa_volatility.png`, panel c.
 
-### 3.5 Fei: ARIMA
+### ARIMA (Fei Xue)
 
 **Rule.** At each close, forecast the return from the next close to the close after with ARIMA(1,0,1) on daily log returns (refitted every 21 days on all earlier data; model and threshold chosen on 2022 to 2023). Hold GLD over that interval when the forecast is above 0.
 
@@ -141,7 +141,7 @@ Figure: `vanessa_volatility.png`, panel c.
 
 Figure: `fei_yutong_arima.png`, panels a and b.
 
-### 3.6 Yutong: ARIMAX (silver and dollar)
+### ARIMAX with silver and dollar (Yutong Li)
 
 **Rule.** Fei's ARIMA(1,0,1) plus yesterday's SLV and UUP returns as inputs, fitted on data before 2022 and run forward with fixed parameters. Hold GLD when the forecast is above 0.
 
@@ -155,7 +155,7 @@ Figure: `fei_yutong_arima.png`, panels a and b.
 
 Figure: `fei_yutong_arima.png`, panels c and d.
 
-### 3.7 Siyuan: MA 50/200 (weekly)
+### Moving average 50/200, weekly (Siyuan Yang)
 
 **Rule.** Every 5 sessions, hold GLD for the next 5 sessions when the 50 day average close is above the 200 day average.
 
@@ -168,7 +168,7 @@ Figure: `fei_yutong_arima.png`, panels c and d.
 
 Figure: `siyuan_rules.png`, panel a.
 
-### 3.8 Siyuan: real yield + dollar
+### Real yield and dollar rule (Siyuan Yang)
 
 **Rule.** Weekly. Weight 0.5 for "10 year TIPS (real) yield fell over the last 20 days" plus 0.5 for "dollar (UUP) fell over the last 20 days".
 
@@ -183,7 +183,7 @@ Figure: `siyuan_rules.png`, panel a.
 
 Figure: `siyuan_rules.png`, panels b, c and e.
 
-### 3.9 Siyuan: MA 50/200 x macro
+### Moving average 50/200 with macro filter (Siyuan Yang)
 
 **Rule.** The MA 50/200 signal times the real yield + dollar weight.
 
@@ -191,7 +191,7 @@ Figure: `siyuan_rules.png`, panels b, c and e.
 
 Figure: `siyuan_rules.png`, panel e.
 
-### 3.10 Siyuan: VIX regime
+### VIX regime rule (Siyuan Yang)
 
 **Rule.** Weekly. VIX above its trailing one year median = high VIX. In high VIX, hold if 10 year breakeven inflation fell over 20 days; in low VIX, hold if GLD itself fell over 20 days (buy the dip).
 
@@ -206,7 +206,7 @@ Figure: `siyuan_rules.png`, panel e.
 
 Figure: `siyuan_rules.png`, panels d and e.
 
-### 3.11 Siyuan: boosted trees (technical, 5 day)
+### Gradient boosted trees, technical features, 5 day horizon (Siyuan Yang)
 
 **Rule.** Gradient boosted trees (100 trees, depth 2) on 12 technical GLD features predict whether GLD rises from the next open to the open 5 sessions later; fitted on 2015 to 2021. Each week, hold for 5 sessions when P(up) is at least 0.5.
 
@@ -222,7 +222,7 @@ Figure: `siyuan_rules.png`, panels d and e.
 
 Figure: `siyuan_boosted_trees.png`.
 
-## 4. What the comparison shows
+## Discussion
 
 - **Four strategies beat buy and hold on Sharpe** (V1, V2, ensemble vote, MA 50/200). All are slow rules that were mostly in GLD during the rally and reduced exposure around the January 2026 crash.
 - **Slow inputs trade rarely and catch the main event.** Volatility level, a long trend, or a vote across many rules changes slowly, so these rules switch a handful of times and their switches line up with real changes in the market.
@@ -231,7 +231,7 @@ Figure: `siyuan_boosted_trees.png`.
 - **Models fitted on earlier years carried patterns that did not repeat** (boosted trees' "buy after volatile sell offs").
 - **Caution on the winners.** One window, one crash. V1's Sharpe of 2.06 rests largely on avoiding a single episode; the common test window and significance tests the team agrees on should decide what is reported.
 
-## 5. Reproduction notes and open questions
+## Reproduction notes and open questions
 
 **How each strategy was rebuilt**
 
@@ -257,7 +257,7 @@ Figure: `siyuan_boosted_trees.png`.
 - **Siyuan:** please share `results/macro_final_test/` so his own numbers can replace the approximations.
 - **Team:** agree on the common test window and backtest conventions (proposal: test from January 2022, close to close, 5 bp, cash 0%, one shared engine) before the final report.
 
-## 6. Files
+## Files
 
 Figures in `report/figures/team_strategies/`; CSV tables in `results/team_strategies/` (not committed).
 

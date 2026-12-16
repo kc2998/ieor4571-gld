@@ -1,6 +1,6 @@
 ---
-title: "GLEAMS 2: every method, and sizing"
-subtitle: "The signal suite, signal quality, volatility sizing, risk limits, tearsheets"
+title: "GLEAMS vignette 2: the signal suite, position sizing and risk limits"
+subtitle: "Comparative evaluation of every team method, predictive quality, multiple testing and volatility targeting"
 format:
   html:
     toc: true
@@ -15,17 +15,22 @@ pd.set_option("display.width", 160)
 data = gl.load()
 ```
 
-## 1. The suite
+## The signal suite
 
-Each preset is one teammate's published configuration.
+Each preset reproduces the configuration a team member reported in their own study. The
+table lists the kind, owner, family and required inputs of every preset.
 
 ```{python}
 gl.list_signals()
 ```
 
-Groups make it easy to run many at once: `"fast"` is every preset except the slow ARIMA
-and top model; `"all"` includes them (ARIMA forecasts take a few minutes the first time,
-then come from a cache).
+Presets are grouped for batch evaluation. The `"fast"` group contains every preset except
+the ARIMA family and the top detection model, whose forecasts take several minutes on
+first use and are cached afterwards; `"all"` contains every preset.
+
+The evaluation below uses the recent window (2016 onward), the only period in which every
+input exists. Strategies are compared under all three protocols, and buy and hold is
+added automatically.
 
 ```{python}
 suite = gl.suite("fast")
@@ -33,30 +38,50 @@ bench = gl.benchmark(suite, data, window="recent", spa_reps=500)
 bench.table("walk_forward")
 ```
 
-Strategies whose data is missing (for example Siyuan's macro features before his file is
-added) are listed, not run:
+Strategies whose inputs are absent are recorded rather than run:
 
 ```{python}
 bench.skipped
 ```
 
-## 2. Is there information before trading?
+## Data coverage of the macro signals
 
-Signal quality measures how well each score lines up with GLD's next returns, before costs
-or sizing. `corr_5` is the rank correlation with the next five sessions' return; `hit_5` is
-how often the score's sign matches it. A coin flip gives a correlation near 0 and a hit
-rate near 0.5 (a bit above it for gold, which rose more often than it fell).
+The macro panel begins in January 2006, but its columns do not. VIX is present only from
+November 2010, so the VIX regime flag, and with it the panel's own `features_ready`
+indicator, starts in May 2011. By default (`feature_rows="own"`) each macro signal starts
+when its own inputs exist:
+
+| Signal | Inputs | First day |
+|---|---|---|
+| `macro_ma_50_200`, `gbdt_technical_*` | GLD prices only | January 2006 |
+| `macro_yield_usd`, `macro_ma_macro` | real yields, UUP | March 2007 |
+| `macro_regime_aware`, `gbdt_macro_*`, `gbdt_both_*` | includes VIX | May 2011 |
+
+Setting `feature_rows="all"` restores the original design, in which every macro signal
+uses only days on which all 40 panel columns exist. On the recent window the two settings
+coincide; on the full window they differ in the length of the training history.
+
+## Predictive quality before trading
+
+Signal quality measures the association between each score and subsequent GLD returns,
+independently of costs and sizing. `corr_5` is the Spearman rank correlation between the
+score at $t$ and the return over the next five sessions; `hit_5` is the share of days on
+which the sign of the score matches the sign of that return. A signal without information
+has a correlation near zero and a hit rate near the unconditional share of positive
+five day returns, which for GLD is slightly above one half.
 
 ```{python}
 q = bench.quality
 q[q.protocol == "walk_forward"].sort_values("corr_5", ascending=False).round(3)
 ```
 
-## 3. Is any edge more than luck?
+## Multiple testing
 
-With many strategies, one will look good by chance. Hansen's SPA test asks whether the
-best of them beats buy and hold after accounting for how many were tried. A p-value above
-0.10 means no.
+When many strategies are compared, the best of them outperforms buy and hold by chance
+alone with high probability. Hansen's test of superior predictive ability (SPA) evaluates
+the null hypothesis that no strategy in the set has a higher expected return than the
+benchmark, accounting for the number and correlation of the strategies. A p value above
+0.10 indicates that the best observed result is consistent with luck.
 
 ```{python}
 bench.spa.round(3)
@@ -66,11 +91,17 @@ bench.spa.round(3)
 fig = gl.plot.sharpe_vs_buy_and_hold(bench)
 ```
 
-## 4. Sizing by volatility
+## Volatility targeted sizing
 
-A portfolio turns a signal's score into a weight. `sizing="vol_target"` holds
-min(cap, target vol / forecast vol) when the signal is long. Toy example: with a 15%
-target and a 20% forecast, the weight is 0.75.
+A portfolio converts one or more scores into a position. With `sizing="vol_target"`, the
+position on days the signal is long is
+
+$$
+w_t = \min\!\left(\text{cap}, \frac{\sigma^{*}}{\hat\sigma_{t+1}}\right),
+$$
+
+where $\sigma^{*}$ is the volatility target and $\hat\sigma_{t+1}$ the EWMA forecast of
+annualized volatility. With a target of 15% and a forecast of 20%, the position is 0.75.
 
 ```{python}
 vote = gl.signal("ma_vote")
@@ -80,10 +111,10 @@ res = gl.benchmark([plain, sized], data, protocols=["walk_forward"], spa_reps=0,
 res.table()
 ```
 
-## 5. Risk limits
+## Risk limits
 
-Risk limits act last. Here a drawdown limit moves to cash for 20 sessions whenever the
-strategy falls 10% from its peak.
+Risk limits apply after sizing. The drawdown limit below moves the portfolio to cash for
+20 sessions whenever its value falls 10% below its running maximum.
 
 ```{python}
 guarded = gl.portfolio(vote, sizing="vol_target", vol_target=0.15, drawdown_limit=0.10,
@@ -92,16 +123,26 @@ res = gl.benchmark([sized, guarded], data, protocols=["walk_forward"], spa_reps=
 res.table()
 ```
 
-## 6. One page per strategy
+## Tearsheet
+
+A tearsheet collects the wealth path, drawdown, yearly returns and position history of one
+strategy.
 
 ```{python}
 fig = gl.tearsheet(res, "MA vote, 15% vol", "walk_forward")
 ```
 
-## 7. Return beyond holding gold
+## Return attribution
 
-`gl.attribution` regresses each strategy's daily return on GLD's. Beta near the average
-weight and alpha near zero mean the strategy mostly rides gold.
+`gl.attribution` regresses each strategy's daily return on the return of GLD,
+
+$$
+r^{\text{strat}}_t = \alpha + \beta\, r^{\text{GLD}}_t + \varepsilon_t,
+$$
+
+with Newey and West standard errors. A beta close to the strategy's average weight and an
+alpha indistinguishable from zero indicate that the strategy earns its return by holding
+gold rather than by timing it.
 
 ```{python}
 gl.attribution(bench, "walk_forward").round(3)

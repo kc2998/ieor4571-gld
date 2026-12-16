@@ -75,7 +75,7 @@ class Portfolio:
             raise ValueError(f"{self.name}: no member signal has its data")
         fitted, scores, positions = {}, {}, {}
         for s in members:
-            start = data.available_from(s.needs)
+            start = data.start_of(s)
             f = s.fit(data, train & (train.index >= start))
             fitted[s.name] = f
             scores[s.name] = s.score(data, f)

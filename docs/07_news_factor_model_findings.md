@@ -1,8 +1,8 @@
-# A weekly news factor model for gold: findings
+# A weekly news factor model for gold
 
 Source notebook: `studies/news_signals/news_factor_model.qmd`. Follows `05_news_conditions_findings.md` and `06_news_text_models_findings.md`.
 
-## Question
+## Research question
 
 APT style: compress each week's news in four domains (gold, Fed, US data, other macro) into a few factors, then (1) explain GLD's weekly move and (2) forecast the next 1 or 4 weeks.
 
@@ -43,13 +43,13 @@ By domain, gold text explains 18.9% to 28.1%; Fed, US data and other macro text 
 
 All four keep their sign out of sample; dropping any one leaves holdout IC 0.26 to 0.39.
 
-## Takeaways
+## Conclusions
 
 * For explaining gold's moves (dashboard, attribution), the gold news domain is enough; macro text adds little directly.
 * Learned factors (PCA, PLS, neural networks) do not beat simple named features here; with about 570 weeks, compact hand built factors generalise better.
 * The 4 week attention model is the one forward lead. Carry it into the forecasting phase alongside price, flow and macro features, and keep testing it as new weeks arrive.
 
-## Caveats
+## Limitations
 
 * The four attention features were chosen on 2016 to 2024, so blocked CV over those years flatters them; the 2025 to 2026 test is clean but short (about 23 independent 4 week windows) and one regime (Fed cuts, strong rally).
 * Blocked CV lets the model train on later years to predict earlier ones; that is fine for measuring structure but is not a trading simulation.

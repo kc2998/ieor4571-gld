@@ -1,6 +1,6 @@
 ---
-title: "GLEAMS 3: ensembles"
-subtitle: "Combining every member's signal into one GLD weight, honestly"
+title: "GLEAMS vignette 3: ensembles of signals"
+subtitle: "Combination rules, out of sample estimation of combination weights and the stability of those weights"
 format:
   html:
     toc: true
@@ -16,11 +16,12 @@ pd.set_option("display.width", 160)
 data = gl.load()
 ```
 
-## 1. The members
+## Ensemble members
 
-One signal per family: trend, volatility, top detection, news events, news tone, macro,
-time series and cross-asset. Any member without data (Siyuan's macro rule until his file
-is added) is dropped and recorded.
+The ensemble draws one signal from each family in the suite: trend, volatility, top
+detection, news events, news tone, macro rules, univariate time series and cross asset
+machine learning. A member whose inputs are missing is dropped from the ensemble and
+recorded in the run output.
 
 ```{python}
 members = gl.suite(["ma_vote", "v1_ewma", "top_detection", "news_event_sell", "news_tone",
@@ -28,21 +29,30 @@ members = gl.suite(["ma_vote", "v1_ewma", "top_detection", "news_event_sell", "n
 [m.name for m in members]
 ```
 
-## 2. Four ways to combine
+## Combination rules
 
-Each member gives a daily score in [-1, 1]. Toy example with three members scoring
-+1, -0.5 and +0.2:
+Each member $i$ supplies a daily score $s_{i,t} \in [-1, 1]$. A combiner forms the
+weighted sum $\sum_i \omega_i s_{i,t}$ (for `factor` and `regime`, a return forecast that is
+then scaled into $[-1, 1]$ by $\tanh$ of the forecast over its training standard
+deviation), and under the default long or cash sizing the ensemble holds GLD when this
+score is positive. The four combiners differ only in how the weights $\omega_i$ are set:
 
-- **equal:** (1 - 0.5 + 0.2) / 3 = 0.23, so hold GLD.
-- **inverse_vol:** members whose own returns were calmer on the training days count more.
-- **factor:** a regression of the next return on the scores sets the weights; a member
-  whose score never predicted anything gets 0.
-- **regime:** separate factor weights for calm and volatile markets.
+| Combiner | Weights | Rationale |
+|---|---|---|
+| `equal` | $\omega_i = 1/N$ | No estimation, hence no estimation error. |
+| `inverse_vol` | $\omega_i \propto 1/\sigma_i$, with $\sigma_i$ the volatility of member $i$'s standalone returns on training days | Calmer members carry more weight. |
+| `factor` | Non negative ridge regression of the next return on the member scores | Members whose scores did not predict returns receive zero weight. |
+| `regime` | Separate `factor` weights for low and high volatility days | Allows the useful members to differ by market state. |
 
-The factor and regime weights are **stacked**: each member is refit on the earlier 70% of
-the training days, and the weights are learned from its scores on the remaining 30%, which
-it did not see. Without this, a member that memorizes its training data looks perfect and
-takes most of the weight.
+For three members with scores $+1$, $-0.5$ and $+0.2$, the equal weight score is
+$(1 - 0.5 + 0.2)/3 = 0.23$, and the ensemble holds GLD.
+
+The `factor` and `regime` weights are estimated by **stacking**. Within each training
+fold, every member is refit on the earliest 70% of the training days, and the combiner is
+estimated on that member's scores over the remaining 30%, which the member did not see.
+Estimating the weights on in sample scores instead rewards members that fit their training
+data closely; in an unstacked test, the XGBoost member received between 50% and 75% of the
+weight for this reason alone.
 
 ```{python}
 ensembles = [gl.portfolio(members, combine=c, name=f"Ensemble {c}")
@@ -52,10 +62,11 @@ res = gl.benchmark(members + ensembles, data, window="recent",
 res.table("walk_forward")
 ```
 
-## 3. What the factor ensemble leans on
+## Stability of the factor weights
 
-Weights are refit in every fold. Stable weights would mean a reliable combination;
-weights that jump between members each year mean the data cannot tell them apart.
+The factor weights are reestimated in every fold. Weights that persist across folds point
+to a stable combination; weights that move from member to member between years indicate
+that the data cannot distinguish the members.
 
 ```{python}
 f = res.fits[(res.fits.strategy == "Ensemble factor") & (res.fits.protocol == "walk_forward")]
@@ -67,7 +78,10 @@ w.round(2)
 fig = w.plot.area(figsize=(8, 3.5), ylim=(0, 1), title="Factor ensemble weights by test year").figure
 ```
 
-## 4. Is the ensemble better than its parts, or than gold?
+## Comparison with the members and with buy and hold
+
+Each ensemble enters the SPA test as one further strategy, so the test accounts for the
+search over combiners as well as over members.
 
 ```{python}
 res.spa.round(3)
@@ -77,14 +91,15 @@ res.spa.round(3)
 fig = gl.plot.sharpe_vs_buy_and_hold(res)
 ```
 
-## 5. The same run from a file
+## Reproducible runs from experiment files
 
-`experiments/ensembles_recent.yaml` defines this comparison. Running it saves every table
-plus a record of the code version and data used:
+`experiments/ensembles_recent.yaml` specifies the same comparison. Running it stores every
+table together with a record of the code version, the data hashes and the package versions
+used:
 
 ```{python}
 #| eval: false
 gl.run_experiment("experiments/ensembles_recent.yaml")
 ```
 
-or from the shell: `uv run gleams run experiments/ensembles_recent.yaml`.
+The command line equivalent is `uv run gleams run experiments/ensembles_recent.yaml`.
