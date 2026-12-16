@@ -10,7 +10,7 @@ handover's explicit alternative; 10% and 7% show how much a lower target has to
 go before V3 behaves clearly differently.
 
 Run from the repo root:
-    uv run python 04_models/rule_based/volatility_timing/sensitivity.py
+    uv run python 06_evaluation/volatility_timing_sensitivity.py
 """
 
 from __future__ import annotations
@@ -19,10 +19,8 @@ import pandas as pd
 
 from gold.backtest.engine import DEFAULT_COST, metrics, strategy_returns
 from gold.data.gld import REPO_ROOT, load_gld_close
-
-from estimators import simple_returns
-from rules import (
-    TEST, TRAIN, V1_QUANTILE, build_forecasts,
+from gold.models.volatility_timing import (
+    TEST, TRAIN, V1_QUANTILE, build_forecasts, simple_returns,
     training_threshold, training_vol_target,
     v1_binary, v2_target, v3_combined,
 )

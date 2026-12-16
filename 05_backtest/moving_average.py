@@ -1,13 +1,10 @@
 """Moving average layers A, B and C on GLD: metrics tables and exploratory timeline charts.
 
 Run from the repo root:
-    uv run python 04_models/rule_based/moving_average/explore.py
+    uv run python 05_backtest/moving_average.py
 
 Outputs go to results/moving_average/.
 """
-
-import sys
-from pathlib import Path
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
@@ -17,10 +14,7 @@ from matplotlib.patches import Patch
 
 from gold.backtest.engine import metrics, strategy_returns
 from gold.data.gld import REPO_ROOT, load_gld_close
-
-_MA_DIR = Path(__file__).resolve().parent.parent / "04_models" / "rule_based" / "moving_average"
-sys.path.insert(0, str(_MA_DIR))
-from rules import (  # noqa: E402
+from gold.models.moving_average import (
     TEST, TRAIN, all_signals, build, ensemble_positions, rule_universe, window_pairs,
 )
 

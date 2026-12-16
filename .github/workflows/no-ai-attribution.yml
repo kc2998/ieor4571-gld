@@ -1,0 +1,22 @@
+name: no-ai-attribution
+# Fails any push or pull request whose commits credit Claude or Anthropic.
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check commit authors and messages
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            range="${{ github.sha }} --not --remotes=origin/main"
+          else
+            range="${{ github.event.before }}..${{ github.sha }}"
+          fi
+          sh .githooks/check-attribution $range

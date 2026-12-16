@@ -6,14 +6,13 @@ the buy-and-hold GLD benchmark, are evaluated on the same train / test split
 used in the moving-average family so the results slot alongside it.
 
 Run from the repo root:
-    uv run python 04_models/rule_based/volatility_timing/backtest.py
+    uv run python 05_backtest/volatility_timing.py
 
 Outputs go to results/volatility_timing/.
 """
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -21,11 +20,9 @@ import pandas as pd
 
 from gold.backtest.engine import DEFAULT_COST, metrics, strategy_returns
 from gold.data.gld import REPO_ROOT, load_gld_close
-
-_VOL_DIR = Path(__file__).resolve().parent.parent / "04_models" / "rule_based" / "volatility_timing"
-sys.path.insert(0, str(_VOL_DIR))
-from estimators import simple_returns  # noqa: E402
-from rules import TEST, TRAIN, build_forecasts, build_positions  # noqa: E402
+from gold.models.volatility_timing import (
+    TEST, TRAIN, build_forecasts, build_positions, simple_returns,
+)
 
 OUT_DIR = REPO_ROOT / "results" / "volatility_timing"
 

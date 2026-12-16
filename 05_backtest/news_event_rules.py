@@ -1,7 +1,7 @@
 """Headline-factor event rules for GLD on the frozen news-regime split (no statistical model).
 
 Run from the repo root after news_regimes.py:
-    uv run --group ml python 04_models/rule_based/news_event_rules.py
+    uv run --group ml python 05_backtest/news_event_rules.py
 
 Inputs: 01_data/raw GLD prices (through news_regimes.calendar_prices) and
 01_data/processed/news_daily_features.parquet, the five-session headline factor shares
@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.metadata
-import itertools
 import json
 import sys
 from datetime import datetime, timezone
@@ -32,17 +31,16 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from arch.bootstrap import SPA
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "05_backtest"))
-import news_regimes as nr
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import news_regimes as nr  # noqa: E402
+
+# The rule grid itself now lives in src/gold so the benchmark can share it.
+from gold.models.news_events import (  # noqa: E402,F401
+    ACTIONS, DIRECTIONS, FACTORS, HOLDS, MIN_EVENTS, QUANTILES, SIGNALS, all_rules, onsets,
+    position, rule_name, signal, trigger,
+)
 
 OUT = nr.OUT
-FACTORS = nr.NEWS_FEATURES
-SIGNALS = ["change", "level"]
-DIRECTIONS = ["jump", "drop"]
-QUANTILES = {"90/10": (.90, .10), "95/5": (.95, .05)}
-ACTIONS = {"buy": (0., 1.), "sell": (1., 0.)}
-HOLDS = [5, 20]
-MIN_EVENTS = 10
 REPS = 5000
 
 
@@ -76,35 +74,6 @@ def masks(p):
     test = (idx >= pd.Timestamp("2023-01-01")) & p.target.notna()
     assert valid.sum() == 754 and test.sum() == 971
     return train, valid, test
-
-
-# rules
-
-def signal(f, factor, kind):
-    s = f[factor]
-    return s - s.shift(5) if kind == "change" else s
-
-
-def trigger(sig, direction, hi, lo):
-    fired = sig.gt(hi) if direction == "jump" else sig.lt(lo)
-    return fired & sig.notna()
-
-
-def onsets(fired, mask):
-    starts = fired & ~fired.shift(1, fill_value=False)
-    return int(starts.loc[mask].sum())
-
-
-def position(fired, hold, base, on):
-    """Event position for the H decision dates starting at each firing; base otherwise."""
-    n = np.arange(len(fired))
-    last = pd.Series(np.where(fired.to_numpy(), n, np.nan), index=fired.index).ffill()
-    active = (n - last.to_numpy()) < hold
-    return pd.Series(np.where(active, on, base), index=fired.index)
-
-
-def rule_name(factor, kind, direction, q, action, hold):
-    return f"{action}_{factor}_{kind}_{direction}_{q.replace('/', '-')}_h{hold}"
 
 
 # inference
@@ -157,26 +126,6 @@ def spa(returns, names, benchmark, period, family):
         test.compute()
         rows.append(dict(period=period, family=family, block=block, registered_rules=len(names), distinct_rules=len(other), reps=REPS, **test.pvalues.to_dict()))
     return rows
-
-
-def all_rules(f, train):
-    """Thresholds (from training dates only) and positions of every rule in the grid."""
-    thresholds, rules = [], {}
-    for factor, kind in itertools.product(FACTORS, SIGNALS):
-        sig = signal(f, factor, kind)
-        values = sig.loc[train].dropna()
-        for q, (qh, ql) in QUANTILES.items():
-            hi, lo = float(values.quantile(qh)), float(values.quantile(ql))
-            for direction in DIRECTIONS:
-                fired = trigger(sig, direction, hi, lo)
-                thresholds.append(dict(factor=factor, signal=kind, quantiles=q, direction=direction,
-                                       threshold=hi if direction == "jump" else lo, training_values=len(values), fired=fired))
-                for action, hold in itertools.product(ACTIONS, HOLDS):
-                    base, on = ACTIONS[action]
-                    rules[rule_name(factor, kind, direction, q, action, hold)] = dict(
-                        factor=factor, signal=kind, direction=direction, quantiles=q, action=action, hold=hold,
-                        fired=fired, pos=position(fired, hold, base, on))
-    return thresholds, rules
 
 
 def checks(p, f, train, thresholds, rules):

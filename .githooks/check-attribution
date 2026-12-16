@@ -1,0 +1,23 @@
+#!/bin/sh
+# Rejects AI tool attribution in commits: Claude or Anthropic as author or committer,
+# Co-Authored-By / "Generated with" trailers naming them, or session links.
+# usage: check-attribution <rev-range>     check every commit in the range
+#        check-attribution --message FILE  check a commit message before it is created
+pattern='claude|anthropic'
+trailer='^[[:space:]]*(co-authored-by|generated with|claude-session|🤖)|noreply@anthropic\.com|claude\.ai/code|claude\.com/claude-code'
+
+fail() { echo "blocked: $1" >&2; echo "Commits must not credit Claude or Anthropic. Fix the author or message and retry." >&2; exit 1; }
+
+if [ "$1" = "--message" ]; then
+  if grep -v '^#' "$2" | grep -Eiq "$trailer"; then fail "attribution line in the commit message"; fi
+  for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+    if git var "$who" | grep -Eiq "$pattern"; then fail "$who is $(git var $who | sed 's/>.*/>/')"; fi
+  done
+  exit 0
+fi
+
+git log --format='%H%x09%an <%ae>%x09%cn <%ce>' "$@" | while IFS="$(printf '\t')" read -r sha author committer; do
+  if echo "$author $committer" | grep -Eiq "$pattern"; then fail "$sha author or committer: $author / $committer"; fi
+  if git log -1 --format=%B "$sha" | grep -Eiq "$trailer"; then fail "$sha has an attribution line in its message"; fi
+done || exit 1
+exit 0

@@ -9,17 +9,11 @@ tried so far. Run from the repo root:
 Outputs go to results/moving_average/.
 """
 
-import sys
-from pathlib import Path
-
 import pandas as pd
 from arch.bootstrap import SPA, StepM
 
 from gold.data.gld import REPO_ROOT, load_gld_close
-
-_MA_DIR = Path(__file__).resolve().parent.parent / "04_models" / "rule_based" / "moving_average"
-sys.path.insert(0, str(_MA_DIR))
-from rules import TEST, TRAIN, build  # noqa: E402
+from gold.models.moving_average import TEST, TRAIN, build
 
 OUT_DIR = REPO_ROOT / "results" / "moving_average"
 

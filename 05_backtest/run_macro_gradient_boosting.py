@@ -1,7 +1,7 @@
 """Train fixed-capacity GLD gradient boosting models; evaluate validation only.
 
-Save in 04_models/ml/ and run from the project root:
-    uv run python 04_models/ml/run_macro_gradient_boosting.py
+Run from the project root:
+    uv run --group ml python 05_backtest/run_macro_gradient_boosting.py
 
 All models train on the same eligible signal dates within each horizon.
 Five-session labels overlap during training; actual five-session trades do not.
@@ -13,81 +13,20 @@ import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.metrics import (accuracy_score, balanced_accuracy_score, brier_score_loss,
-                             roc_auc_score)
 
-ROOT = Path(__file__).resolve().parents[2]
+from gold.models.macro_gbdt import (GROUPS, HORIZONS, PARAMS, THRESHOLD, eligible,  # noqa: F401
+                                    prediction_metrics, read_groups)
+
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / '05_backtest'))
-from run_macro_rule_backtest import (COST, evaluate, evaluation_window, execute_targets,
+from run_macro_rule_backtest import (COST, evaluate, evaluation_window, execute_targets,  # noqa: E402
                                      metrics, read_data, self_test)
 
 INPUT = ROOT / '01_data/processed/technical_macro_features.parquet'
 MANIFEST = ROOT / '01_data/processed/technical_macro_feature_manifest.json'
 OUTPUT = ROOT / 'results/macro_gbdt_development'
-PARAMS = dict(n_estimators=100, learning_rate=0.03, max_depth=2,
-              min_samples_leaf=40, subsample=1.0, random_state=42)
-GROUPS = ('technical_only', 'macro_only', 'technical_macro')
-HORIZONS = (1, 5)
-THRESHOLD = 0.5
-
-
-def read_groups(path):
-    groups = json.loads(path.read_text(encoding='utf-8'))['feature_groups']
-    a, b, both = (groups[g] for g in GROUPS)
-    if (len(a), len(b), len(both)) != (12, 13, 25):
-        raise ValueError('Unexpected feature counts')
-    if set(a) & set(b) or both != a + b or len(set(both)) != 25:
-        raise ValueError('Invalid feature groups')
-    # Independent allowlist guards against accidentally adding targets or dates.
-    allowed = {'gld_ret_1d', 'gld_ret_5d', 'gld_ret_20d', 'gld_ret_60d',
-               'gld_ma_gap_20d', 'gld_ma_gap_60d', 'gld_ma_cross_50_200',
-               'gld_volatility_20d', 'gld_volatility_60d', 'gld_drawdown_60d',
-               'gld_rsi_14d', 'gld_volume_ratio_20d', 'real_yield_level',
-               'real_yield_chg_5d', 'real_yield_chg_20d',
-               'breakeven_inflation_chg_5d', 'breakeven_inflation_chg_20d',
-               'breakeven_inflation_chg_60d', 'uup_ret_5d', 'uup_ret_20d',
-               'spy_ret_5d', 'spy_ret_20d', 'vix_level', 'vix_chg_60d', 'high_vix'}
-    if set(both) != allowed or not all(c.startswith('gld_') for c in a):
-        raise ValueError('Manifest differs from the frozen factor library')
-    return groups
-
-
-def eligible(d, h, cols):
-    """Audit features and executable labels on one split only."""
-    rows = d.loc[d[f'eligible_{h}d']].copy()
-    if rows.empty or not np.isfinite(rows[cols].to_numpy(float)).all():
-        raise ValueError('Missing eligible features')
-    exit_col, target_col, ret_col = f'exit_date_{h}d', f'target_{h}d', f'forward_{h}d'
-    if not rows[target_col].isin([0, 1]).all() or not np.isfinite(rows[ret_col]).all():
-        raise ValueError('Invalid labels')
-    if not (rows['entry_date'].gt(rows.index.to_series()) &
-            rows[exit_col].gt(rows['entry_date']) &
-            rows[exit_col].le(d.index[-1])).all():
-        raise ValueError('Label date crosses split or violates chronology')
-    entries = d['gld_open'].reindex(pd.DatetimeIndex(rows['entry_date'])).to_numpy()
-    exits = d['gld_open'].reindex(pd.DatetimeIndex(rows[exit_col])).to_numpy()
-    expected = exits / entries - 1
-    np.testing.assert_allclose(expected, rows[ret_col], atol=1e-10, rtol=1e-8)
-    if not np.array_equal(expected > 0, rows[target_col].to_numpy() == 1):
-        raise ValueError('Target does not match executable return')
-    return rows
-
-
-def prediction_metrics(y, prob, forward):
-    y = y.astype(int)
-    pred = (prob >= THRESHOLD).astype(int)
-    return dict(n=len(y), positive_rate=y.mean(), always_up_accuracy=y.mean(),
-                accuracy=accuracy_score(y, pred),
-                balanced_accuracy=balanced_accuracy_score(y, pred) if y.nunique() == 2 else np.nan,
-                roc_auc=roc_auc_score(y, prob) if y.nunique() == 2 else np.nan,
-                brier=brier_score_loss(y, prob),
-                pearson_ic=prob.corr(forward), spearman_ic=prob.corr(forward, method='spearman'),
-                predicted_long_rate=pred.mean())
-
-
 def run(input_path, manifest_path, output):
     self_test()
     groups = read_groups(manifest_path)

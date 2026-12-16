@@ -15,8 +15,8 @@ import sklearn
 from sklearn.ensemble import GradientBoostingClassifier
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / '04_models/ml'))
-from run_macro_gradient_boosting import (  # noqa: E402
+sys.path.insert(0, str(ROOT / '05_backtest'))
+from gold.models.macro_gbdt import (  # noqa: E402
     GROUPS, HORIZONS, PARAMS, THRESHOLD, eligible, prediction_metrics, read_groups,
 )
 from run_macro_rule_backtest import (  # noqa: E402

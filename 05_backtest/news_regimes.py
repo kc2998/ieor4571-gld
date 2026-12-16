@@ -46,22 +46,8 @@ COST = .0005
 DATE = "2026-12-08"
 FILES = ["news_2006_2015_articles.parquet", "atn_articles.parquet",
          "news_2020_2026_articles.parquet"]
-TOPICS = {
-    "fed": r"\b(fed|federal reserve|interest rate|rates|monetary|powell|yellen|bernanke)\b",
-    "dollar": r"\b(dollar|greenback|usd|currency|currencies)\b",
-    "inflation": r"\b(inflation|inflationary|cpi|consumer prices|deflation)\b",
-    "geopolitics": r"\b(war|wars|military|attack|conflict|iran|russia|ukraine|terror|missile)\b",
-    "trade": r"\b(tariff|tariffs|trade war|trade deal|trade tension|sanctions)\b",
-    "physical": r"\b(jewell?ery|physical|bullion|central banks|demand|imports|mine|mining|supply)\b",
-    "equities": r"\b(stocks|equities|equity|wall street|s&p|stock market)\b",
-    "uncertainty": r"\b(uncertain|uncertainty|risk|risks|fear|fears|worry|worries|volatile|volatility|crisis)\b",
-    "forward": r"\b(expect|expects|expected|forecast|outlook|will|may|could|likely|target|sees|seen)\b",
-    "retrospective": r"\b(rose|fell|gained|lost|ended|closed|yesterday|last week|last month)\b",
-}
-UP = r"\b(up|rise|rises|rising|rose|gain|gains|gained|rally|rallies|rallied|higher|high|surge|surges|jump|jumps|climb|climbs|advance|advances|strengthen|bullish)\b"
-DOWN = r"\b(down|fall|falls|falling|fell|drop|drops|dropped|lower|low|slide|slides|slid|slump|slumps|decline|declines|declined|loss|losses|weak|weaker|bearish)\b"
-NEWS_FEATURES = [*TOPICS, "gold_up", "gold_down", "disagreement"]
-PRICE_FEATURES = ["return_1", "return_5", "return_20", "vol_20", "trend_20", "trend_100"]
+# Topic patterns are shared with the event rule strategy (gold.models.news_events).
+from gold.features.news_topics import DOWN, NEWS_FEATURES, PRICE_FEATURES, TOPICS, UP  # noqa: E402
 
 
 def sha(path):
@@ -97,11 +83,20 @@ def pubday(s):
         return pd.NaT
 
 
+def article_path(name):
+    """Article files from the team Drive go in 01_data/raw/; the news pipeline writes them to
+    01_data/processed/. Use raw/ if present, else processed/."""
+    for folder in (RAW, DERIVED):
+        if (folder / name).is_file():
+            return folder / name
+    return None
+
+
 def load_inventory():
     frames, inv, cols, profiles, nulls, times = [], [], [], [], [], []
     for name in FILES:
-        path = RAW / name
-        if not path.is_file():
+        path = article_path(name)
+        if path is None:
             continue
         d = pd.read_parquet(path)
         inv.append(dict(file=name, bytes=path.stat().st_size, sha256=sha(path),
@@ -858,10 +853,10 @@ def main():
     d,inv=load_inventory()
     p,schedule=calendar_prices()
     d,kept=articles_daily(d,schedule)
-    print(json.dumps(dict(inventory=inv,missing=[f for f in FILES if not (RAW/f).is_file()],strict_eligible=int(d.strict_eligible.sum()))),flush=True)
+    print(json.dumps(dict(inventory=inv,missing=[f for f in FILES if not article_path(f)],strict_eligible=int(d.strict_eligible.sum()))),flush=True)
     if args.inventory_only:
         return
-    missing=[f for f in FILES if not (RAW/f).is_file()]
+    missing=[f for f in FILES if not article_path(f)]
     if missing:
         raise SystemExit("Full run requires: "+", ".join(missing))
     f,allf,kept,supported=eda(d,kept,p)

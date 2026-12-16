@@ -56,24 +56,29 @@ module whose name starts with a digit.
 ├── 02_eda/
 │   ├── technical/        # price behavior, trends, volatility regimes
 │   └── market/           # real yields, USD, positioning, ETF flows
-├── 03_features/          # trying feature ideas before moving them into src/
-├── 04_models/
-│   ├── rule_based/       # moving average crossover, breakout, mean reversion
-│   └── ml/               # logistic regression, gradient boosting, etc.
-├── 05_backtest/          # running strategies and comparing equity curves
-├── 06_evaluation/        # robustness, regime splits, parameter sensitivity
-├── 07_report/            # final writeup, figures, slides
+├── 03_features/          # feature builders (Siyuan's technical and macro panel)
+├── 04_models/            # notebooks for models before they move into src/gold/models
+├── 05_backtest/          # each method's experiment script, plus run_benchmark.py
+├── 06_evaluation/        # significance tests, bootstrap plots, sensitivity
+├── 07_report/            # write ups, figures, slides
 ├── src/gold/
-│   ├── data/             # sources (Yahoo, FRED, CFTC) and the aligned loader
-│   ├── features/         # technical and market features
-│   ├── models/           # strategies sharing one base class
-│   ├── backtest/         # engine, transaction costs, sizing
-│   └── validation/       # walk forward splits and metrics
-├── scripts/              # entry points, e.g. run one experiment from a config
+│   ├── data/             # loaders: GLD prices, news, MarketData for the benchmark
+│   ├── features/         # shared feature code (news topics, news scores)
+│   ├── models/           # one module per method, all behind the Strategy interface
+│   ├── backtest/         # team engine (close or next open) and Siyuan's ledger
+│   └── validation/       # protocols (single split, walk forward, leave one year out),
+│                         # significance tests, benchmark runner
+├── scripts/              # data download entry points
 ├── results/              # one folder per run (gitignored)
 ├── tests/
 └── local/                # personal scratch, papers, notes (gitignored)
 ```
+
+### Unified benchmark
+
+`uv run --group ml python 05_backtest/run_benchmark.py --window recent` fits and scores
+every strategy in `src/gold/models/` with the same prices, costs, timing and splits. See
+`00_docs/10_unified_benchmark.md` for the protocols and how to add a method.
 
 ## Naming conventions
 
@@ -95,6 +100,18 @@ Move a function into `src/gold/` once it is used in a second notebook.
 4. Open a pull request into `main` and ask a teammate to review.
 
 Do not push directly to `main`. Clear notebook outputs before committing if they are large.
+
+## Commit authorship
+
+Commits are authored by the person who made them. No AI tool may appear as an author or
+committer, or in a `Co-Authored-By`, "Generated with" or session-link line. Three guards
+enforce this:
+
+- `.githooks/`: run `git config core.hooksPath .githooks` once after cloning. The hooks
+  reject such commits before they are made and before they are pushed.
+- `.github/workflows/no-ai-attribution.yml`: the same check runs on every push and pull
+  request on GitHub.
+- `.claude/settings.json`: turns off Claude Code's commit and pull request attribution.
 
 ## Good to know
 

@@ -27,6 +27,32 @@ def strategy_returns(close: pd.Series, signals: pd.DataFrame, cost: float = DEFA
     return pos.mul(r, axis=0).fillna(0.0) - cost * turnover
 
 
+def decision_returns(prices: pd.DataFrame, positions: pd.DataFrame | pd.Series,
+                     cost: float = DEFAULT_COST, execution: str = "open") -> pd.DataFrame:
+    """Net return earned by each position, indexed by the day it was decided.
+
+    positions: target weight decided at the close of day t (the benchmark convention).
+    execution="close": filled at the close of t, earns close t to close t+1. Same numbers
+        as strategy_returns, moved one row earlier so a return belongs to its decision day.
+    execution="open": filled at the open of t+1, earns open t+1 to open t+2. This is the
+        timing in Siyuan's executor and Vanessa's news regime backtest, and it leaves room
+        for news published after the close.
+    Cost is charged on |change in position| at the decision day, as in strategy_returns.
+    The last one (close) or two (open) days have no complete return and are NaN.
+    """
+    if execution == "close":
+        asset = prices["Close"].shift(-1) / prices["Close"] - 1
+    elif execution == "open":
+        asset = prices["Open"].shift(-2) / prices["Open"].shift(-1) - 1
+    else:
+        raise ValueError("execution must be 'open' or 'close'")
+    pos = positions.to_frame() if isinstance(positions, pd.Series) else positions
+    pos = pos.fillna(0.0)
+    turnover = pos.diff().abs().fillna(pos.abs())
+    out = pos.mul(asset, axis=0) - cost * turnover
+    return out.where(asset.notna(), axis=0)
+
+
 def max_drawdown(returns: pd.Series) -> float:
     """Largest fall of the wealth curve from its previous peak, as a negative fraction."""
     wealth = (1 + returns).cumprod()

@@ -1,4 +1,5 @@
-"""Moving average rule universe for GLD.
+"""Vanessa's moving average rule universe for GLD (moved from
+04_models/rule_based/moving_average/rules.py; the rule code below is unchanged).
 
 Layer A: plain rules, price versus SMA (fast window 1) and fast-versus-slow SMA crossovers.
 Layer B: each layer A rule with one filter setting (band, delay or holding period).
@@ -6,6 +7,10 @@ Layer C: ensembles over all layer A and B rules (majority vote, fraction-in posi
 
 Every signal is a pandas Series aligned with the price index. A value at date t uses
 closes up to and including t only; 1 means "hold GLD", 0 means "hold cash".
+
+The benchmark strategies at the bottom wrap this code in the common interface of
+gold.models.base: the best plain rule and the best filtered rule are picked by training
+Sharpe (as 05_backtest/moving_average.py does), and the two ensembles need no fitting.
 """
 
 from dataclasses import dataclass
@@ -167,3 +172,47 @@ def build(close: pd.Series):
     ls_cols = [f"{f}-{s}" for f, s in window_pairs()]
     ls_returns = strategy_returns(close, signals[ls_cols], short_when_out=True)
     return signals, positions, returns, layer, ls_returns
+
+
+# Benchmark strategies (common interface)
+
+def _signals(data) -> pd.DataFrame:
+    """All 765 rule signals plus the two ensembles, computed once per data object."""
+    if "ma_signals" not in data.cache:
+        rules = rule_universe()
+        sig = all_signals(data.close, rules)
+        data.cache["ma_signals"] = pd.concat([sig, ensemble_positions(sig)], axis=1)
+        data.cache["ma_layer"] = {r.name: r.layer for r in rules}
+    return data.cache["ma_signals"]
+
+
+def _best(layer: str):
+    def fit(data, train):
+        from gold.backtest.engine import decision_returns
+        sig = _signals(data)
+        cols = [c for c, lay in data.cache["ma_layer"].items() if lay == layer]
+        r = decision_returns(data.prices, sig[cols], execution="close").loc[train.to_numpy()]
+        sharpe = r.mean() / r.std()
+        return {"rule": sharpe.idxmax(), "train_sharpe": float(sharpe.max() * np.sqrt(252))}
+    return fit
+
+
+def _fixed(column: str):
+    return lambda data, params: _signals(data)[params.get("rule", column)]
+
+
+def strategies():
+    from gold.models.base import Strategy, no_fit
+    own, fam = "Vanessa", "moving average"
+    return [
+        Strategy("MA 1-10", own, fam, no_fit, _fixed("1-10"),
+                 note="price vs 10 day SMA, the reference rule in the write-up"),
+        Strategy("MA best plain", own, fam, _best("A"), _fixed(""),
+                 note="best of 45 layer A rules by training Sharpe"),
+        Strategy("MA best filtered", own, fam, _best("B"), _fixed(""),
+                 note="best of 720 layer B rules by training Sharpe"),
+        Strategy("MA vote", own, fam, no_fit, _fixed("C vote"),
+                 note="long when more than half of the 765 rules are long"),
+        Strategy("MA fraction", own, fam, no_fit, _fixed("C fraction"),
+                 note="weight = share of the 765 rules that are long"),
+    ]
