@@ -117,7 +117,7 @@ def load_macro(path: Path = MACRO_FILE, index: pd.DatetimeIndex | None = None) -
             d[c] = d[c].astype(str).str.lower().map({"true": True, "false": False}).fillna(False)
     if index is not None:
         d = d.reindex(index)
-        d["features_ready"] = d["features_ready"].fillna(False).astype(bool)
+        d["features_ready"] = d["features_ready"].eq(True)
     return d
 
 
