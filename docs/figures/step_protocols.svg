@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 450" width="1000" height="450" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Protocols: single split, walk forward and leave one year out on the recent window</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<text x="262.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2016</text>
+<text x="330.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2017</text>
+<text x="398.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2018</text>
+<text x="466.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2019</text>
+<text x="534.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2020</text>
+<text x="602.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2021</text>
+<text x="670.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2022</text>
+<text x="738.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2023</text>
+<text x="806.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2024</text>
+<text x="874.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2025</text>
+<text x="942.0" y="30.0" font-size="14" fill="#808080" text-anchor="middle">2026</text>
+<text x="216.0" y="65.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600">single split</text>
+<rect x="232.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="504.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="572.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="640.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="708.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="776.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="844.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="912.0" y="48.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="216.0" y="104.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600">walk forward</text>
+<text x="216.0" y="133.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="116.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="116.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="116.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="116.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="216.0" y="133.0" font-size="14" fill="#808080" text-anchor="end">test 2019</text>
+<text x="216.0" y="165.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="148.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="148.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="148.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="148.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="504.0" y="148.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="216.0" y="165.0" font-size="14" fill="#808080" text-anchor="end">test 2020</text>
+<text x="216.0" y="197.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="504.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="572.0" y="180.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="216.0" y="197.0" font-size="14" fill="#808080" text-anchor="end">test 2021</text>
+<text x="216.0" y="229.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="504.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="572.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="640.0" y="212.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="216.0" y="229.0" font-size="14" fill="#808080" text-anchor="end">test 2022</text>
+<text x="216.0" y="262.0" font-size="14" fill="#808080" text-anchor="end">… to 2026</text>
+<text x="216.0" y="300.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600">leave one year out</text>
+<text x="216.0" y="329.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="368.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="436.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="504.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="572.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="640.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="708.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="776.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="844.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="912.0" y="312.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<text x="216.0" y="329.0" font-size="14" fill="#808080" text-anchor="end">test 2018</text>
+<text x="216.0" y="361.0" font-size="15" fill="#808080" text-anchor="end" font-weight="600"></text>
+<rect x="232.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="300.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="368.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="436.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="504.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="572.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="640.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<rect x="708.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<rect x="776.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="844.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<rect x="912.0" y="344.0" width="64.0" height="24.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<text x="216.0" y="361.0" font-size="14" fill="#808080" text-anchor="end">test 2022</text>
+<rect x="230.0" y="392.0" width="26.0" height="20.0" rx="4" fill="#D9F0D3" stroke="#1B7837" stroke-width="1"/>
+<text x="266.0" y="408.0" font-size="15" fill="#808080">train</text>
+<rect x="420.0" y="392.0" width="26.0" height="20.0" rx="4" fill="#C2A5CF" stroke="#762A83" stroke-width="1"/>
+<text x="456.0" y="408.0" font-size="15" fill="#808080">test</text>
+<rect x="610.0" y="392.0" width="26.0" height="20.0" rx="4" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="646.0" y="408.0" font-size="15" fill="#808080">left out (purge)</text>
+<text x="10.0" y="440.0" font-size="15" fill="#808080">Walk forward is the headline: each year is traded with a model that never saw it. Leave one year out uses future years and is not tradable.</text>
+</svg>

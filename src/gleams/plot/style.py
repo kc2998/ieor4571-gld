@@ -1,5 +1,5 @@
-"""The GLEAMS colour scheme: purple and green, shared by the plots, the vignettes
-(vignettes/gleams.css) and the pipeline diagram (docs/figures/gleams_pipeline.svg).
+"""The GLEAMS colour scheme: ColorBrewer PRGn purple and green, shared by the plots, the
+vignettes (vignettes/gleams.css) and the README figures (docs/figures/make_readme_figures.py).
 
 Roles:
     strategy under study        PURPLE
@@ -17,21 +17,24 @@ from __future__ import annotations
 import matplotlib as mpl
 from cycler import cycler
 
-PURPLE_DARK = "#3D2A6B"
-PURPLE = "#6B4FA0"
-PURPLE_LIGHT = "#B8A6DA"
-PURPLE_PALE = "#EEE9F7"
-GREEN_DARK = "#1F6B4C"
-GREEN = "#2F9B6A"
-GREEN_LIGHT = "#9FD8BD"
-GREEN_PALE = "#E8F5EE"
+# ColorBrewer PRGn, dark to light on each side
+PURPLE_DARK = "#40004B"
+PURPLE = "#762A83"
+PURPLE_MID = "#9970AB"
+PURPLE_LIGHT = "#C2A5CF"
+PURPLE_PALE = "#E7D4E8"
+GREEN_DARK = "#00441B"
+GREEN = "#1B7837"
+GREEN_MID = "#5AAE61"
+GREEN_LIGHT = "#A6DBA0"
+GREEN_PALE = "#D9F0D3"
 INK = "#222222"
-GREY = "#7A7A7A"
-GRID = "#E6E3EC"
+GREY = "#808080"
+GRID = "#E6E6E6"
 
 # order of colours for several series on one plot: alternate hue, step lightness; the
 # second four are dashed so that up to eight series stay distinct
-SERIES = [PURPLE, GREEN, PURPLE_DARK, GREEN_DARK, "#8E7CC3", "#5DBB8F", PURPLE_LIGHT, GREEN_LIGHT]
+SERIES = [PURPLE, GREEN, PURPLE_MID, GREEN_MID, PURPLE_DARK, GREEN_DARK, PURPLE_LIGHT, GREEN_LIGHT]
 LINESTYLES = ["-", "-", "-", "-", "--", "--", "--", "--"]
 
 PROTOCOL_COLORS = {"single_split": PURPLE_LIGHT, "walk_forward": PURPLE, "leave_one_year_out": GREEN}
@@ -54,4 +57,6 @@ def apply() -> None:
         "legend.frameon": False,
         "figure.facecolor": "white",
         "image.cmap": "PRGn",
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Calibri", "Carlito", "Segoe UI", "Helvetica", "Arial", "DejaVu Sans"],
     })

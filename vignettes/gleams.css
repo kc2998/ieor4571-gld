@@ -1,16 +1,16 @@
-/* GLEAMS vignette theme: the purple and green scheme of src/gleams/plot/style.py. */
+/* GLEAMS vignette theme: the ColorBrewer PRGn scheme of src/gleams/plot/style.py. */
 :root {
-  --gleams-purple-dark: #3D2A6B;
-  --gleams-purple: #6B4FA0;
-  --gleams-purple-light: #B8A6DA;
-  --gleams-purple-pale: #EEE9F7;
-  --gleams-green-dark: #1F6B4C;
-  --gleams-green: #2F9B6A;
-  --gleams-green-pale: #E8F5EE;
+  --gleams-purple-dark: #40004B;
+  --gleams-purple: #762A83;
+  --gleams-purple-light: #C2A5CF;
+  --gleams-purple-pale: #E7D4E8;
+  --gleams-green-dark: #00441B;
+  --gleams-green: #1B7837;
+  --gleams-green-pale: #D9F0D3;
   --gleams-ink: #222222;
 }
 
-body { color: var(--gleams-ink); }
+body { color: var(--gleams-ink); font-family: Calibri, Carlito, "Segoe UI", -apple-system, Helvetica, Arial, sans-serif; }
 
 h1.title { color: var(--gleams-purple-dark); }
 .subtitle { color: var(--gleams-green-dark); }
@@ -31,12 +31,12 @@ a:hover { color: var(--gleams-green); }
 }
 
 /* code */
-div.sourceCode { border-left: 3px solid var(--gleams-green); background-color: #FAF9FC; }
+div.sourceCode { border-left: 3px solid var(--gleams-green); background-color: #FAFAFA; }
 code:not(.sourceCode) { color: var(--gleams-purple-dark); background-color: var(--gleams-purple-pale); }
 
 /* tables */
 table thead th { border-bottom: 2px solid var(--gleams-purple) !important; }
-table tbody tr:nth-child(even) { background-color: #FAF9FC; }
+table tbody tr:nth-child(even) { background-color: #FAFAFA; }
 
 /* callouts and block quotes */
 blockquote { border-left: 4px solid var(--gleams-green); background-color: var(--gleams-green-pale); }

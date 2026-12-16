@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 380" width="1000" height="380" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Inputs and their coverage, 2004 to 2026</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<line x1="250.0" y1="30.0" x2="250.0" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="250.0" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2004</text>
+<line x1="313.5" y1="30.0" x2="313.5" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="313.5" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2006</text>
+<line x1="377.0" y1="30.0" x2="377.0" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="377.0" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2008</text>
+<line x1="440.4" y1="30.0" x2="440.4" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="440.4" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2010</text>
+<line x1="503.9" y1="30.0" x2="503.9" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="503.9" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2012</text>
+<line x1="567.4" y1="30.0" x2="567.4" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="567.4" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2014</text>
+<line x1="630.9" y1="30.0" x2="630.9" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="630.9" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2016</text>
+<line x1="694.3" y1="30.0" x2="694.3" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="694.3" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2018</text>
+<line x1="757.8" y1="30.0" x2="757.8" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="757.8" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2020</text>
+<line x1="821.3" y1="30.0" x2="821.3" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="821.3" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2022</text>
+<line x1="884.8" y1="30.0" x2="884.8" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="884.8" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2024</text>
+<line x1="948.3" y1="30.0" x2="948.3" y2="306.0" stroke="#DDDDDD" stroke-width="1"/>
+<text x="948.3" y="326.0" font-size="14" fill="#808080" text-anchor="middle">2026</text>
+<text x="238.0" y="51.0" font-size="16" fill="#808080" text-anchor="end">GLD prices</text>
+<rect x="277.9" y="36.0" width="698.9" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="287.9" y="52.0" font-size="13" fill="#222222">tracked in git</text>
+<text x="238.0" y="85.0" font-size="16" fill="#808080" text-anchor="end">SLV, UUP prices</text>
+<rect x="599.1" y="70.0" width="377.7" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="609.1" y="86.0" font-size="13" fill="#222222">tracked in git</text>
+<text x="238.0" y="119.0" font-size="16" fill="#808080" text-anchor="end">GLD technical features</text>
+<rect x="313.5" y="104.0" width="663.3" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="238.0" y="153.0" font-size="16" fill="#808080" text-anchor="end">real yields, breakevens</text>
+<rect x="314.1" y="138.0" width="662.7" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="238.0" y="187.0" font-size="16" fill="#808080" text-anchor="end">UUP returns</text>
+<rect x="352.8" y="172.0" width="624.0" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="238.0" y="221.0" font-size="16" fill="#808080" text-anchor="end">VIX level and regime</text>
+<rect x="469.0" y="206.0" width="507.8" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="479.0" y="222.0" font-size="13" fill="#222222">regime flag from May 2011</text>
+<text x="238.0" y="255.0" font-size="16" fill="#808080" text-anchor="end">news factors</text>
+<rect x="630.9" y="240.0" width="346.0" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<text x="238.0" y="289.0" font-size="16" fill="#808080" text-anchor="end">FinBERT tone</text>
+<rect x="630.9" y="274.0" width="346.0" height="22.0" rx="6" fill="#A6DBA0" stroke="#1B7837" stroke-width="1.2"/>
+<rect x="4.0" y="99.0" width="990.0" height="134.0" rx="8" fill="none" stroke="#A0A0A0" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="14.0" y="170.0" font-size="14" fill="#808080" font-weight="600">macro</text>
+<text x="14.0" y="188.0" font-size="14" fill="#808080" font-weight="600">panel</text>
+<text x="10.0" y="370.0" font-size="15" fill="#808080">Each signal starts on the first day its own inputs exist; gl.check() prints this table with the manifest status of every file.</text>
+</svg>

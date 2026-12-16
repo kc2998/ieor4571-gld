@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 360" width="1000" height="360" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Portfolio: combine member scores, size the result, apply risk limits</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<rect x="10.0" y="20.0" width="240.0" height="200.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="26.0" y="48.0" font-size="15" fill="#808080" font-weight="600">member scores</text>
+<line x1="150.0" y1="60.0" x2="150.0" y2="206.0" stroke="#A0A0A0" stroke-width="1"/>
+<rect x="150.0" y="72.0" width="56.0" height="26.0" rx="4" fill="#A6DBA0"/>
+<text x="26.0" y="91.0" font-size="15" fill="#222222">trend</text>
+<text x="212.0" y="91.0" font-size="14" fill="#4A4A4A">+1.0</text>
+<rect x="122.0" y="116.0" width="28.0" height="26.0" rx="4" fill="#C2A5CF"/>
+<text x="26.0" y="135.0" font-size="15" fill="#222222">macro</text>
+<text x="156.0" y="135.0" font-size="14" fill="#4A4A4A">-0.5</text>
+<rect x="150.0" y="160.0" width="11.2" height="26.0" rx="4" fill="#A6DBA0"/>
+<text x="26.0" y="179.0" font-size="15" fill="#222222">ARIMA</text>
+<text x="167.2" y="179.0" font-size="14" fill="#4A4A4A">+0.2</text>
+<line x1="256" y1="120" x2="282" y2="120" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="288.0" y="20.0" width="270.0" height="200.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="304.0" y="48.0" font-size="15" fill="#808080" font-weight="600">combine</text>
+<rect x="296.0" y="60.0" width="254.0" height="34.0" rx="6" fill="#E7D4E8" stroke="#762A83" stroke-width="1.2"/>
+<text x="306.0" y="75.0" font-size="14" fill="#222222" font-weight="600">equal</text>
+<text x="306.0" y="90.0" font-size="13" fill="#4A4A4A">(1 − 0.5 + 0.2) / 3 = 0.23</text>
+<text x="306.0" y="113.0" font-size="14" fill="#222222" font-weight="600">inverse_vol</text>
+<text x="306.0" y="128.0" font-size="13" fill="#4A4A4A">calmer members count more</text>
+<text x="306.0" y="151.0" font-size="14" fill="#222222" font-weight="600">factor</text>
+<text x="306.0" y="166.0" font-size="13" fill="#4A4A4A">weights from a ridge fit</text>
+<text x="306.0" y="189.0" font-size="14" fill="#222222" font-weight="600">regime</text>
+<text x="306.0" y="204.0" font-size="13" fill="#4A4A4A">factor, by volatility state</text>
+<line x1="564" y1="120" x2="590" y2="120" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="596.0" y="20.0" width="190.0" height="200.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="612.0" y="48.0" font-size="15" fill="#808080" font-weight="600">size</text>
+<text x="612.0" y="84.0" font-size="15" fill="#222222">long or cash: 1</text>
+<text x="612.0" y="118.0" font-size="15" fill="#222222">vol target:</text>
+<text x="612.0" y="140.0" font-size="15" fill="#222222" font-weight="600">16% / 24% = 0.67</text>
+<text x="612.0" y="176.0" font-size="15" fill="#222222">linear: (s + 1) / 2</text>
+<line x1="792" y1="120" x2="818" y2="120" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="824.0" y="20.0" width="166.0" height="200.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="840.0" y="48.0" font-size="15" fill="#808080" font-weight="600">risk</text>
+<text x="840.0" y="84.0" font-size="15" fill="#222222">weight in [0, 1]</text>
+<text x="840.0" y="118.0" font-size="15" fill="#222222">drawdown limit:</text>
+<text x="840.0" y="140.0" font-size="15" fill="#222222">cash for 20 days</text>
+<rect x="840.0" y="168.0" width="87.0" height="27.0" rx="13.5" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.2"/>
+<text x="883.5" y="186.8" font-size="15" fill="#1B7837" text-anchor="middle" font-weight="600">w = 0.67</text>
+<text x="10.0" y="262.0" font-size="15" fill="#808080" font-weight="600">stacking, inside each training fold</text>
+<rect x="10.0" y="274.0" width="560.0" height="34.0" rx="6" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.2"/>
+<text x="290.0" y="296.0" font-size="15" fill="#222222" text-anchor="middle" font-weight="600">first 70%: members refit</text>
+<rect x="574.0" y="274.0" width="240.0" height="34.0" rx="6" fill="#E7D4E8" stroke="#762A83" stroke-width="1.2"/>
+<text x="694.0" y="296.0" font-size="15" fill="#222222" text-anchor="middle" font-weight="600">last 30%: weights learned</text>
+<rect x="818.0" y="274.0" width="172.0" height="34.0" rx="6" fill="#EEEEEE" stroke="#A0A0A0" stroke-width="1.2"/>
+<text x="904.0" y="296.0" font-size="15" fill="#4A4A4A" text-anchor="middle" font-weight="600">test year</text>
+<text x="10.0" y="344.0" font-size="15" fill="#808080">Invented scores. Weights learned on scores the members never trained on cannot reward a member for overfitting.</text>
+</svg>

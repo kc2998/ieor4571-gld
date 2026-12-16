@@ -68,8 +68,9 @@ ieor4571-gld/
 │   └── top_detection/     Kevin        complete top detection run
 ├── experiments/           benchmark_recent, benchmark_full, ensembles_recent, trend_settings
 ├── report/                literature_review.md (Jiayao), sections/ (results by method), figures/
-├── vignettes/             01_getting_started, 02_signals_and_portfolios, 03_ensembles
-├── docs/                  this document, parameters.md, figure_plan.md, research notes 01 to 10
+├── vignettes/             README (get started), essential_commands, three tutorials, gleams.css theme
+├── docs/                  this document, parameters.md, SETUP.md, CONTRIBUTING.md, figure_plan.md,
+│                          figures/ (README figures and their script), research notes 01 to 10
 └── tests/
 ```
 

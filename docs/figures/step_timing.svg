@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 250" width="1000" height="250" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Execution: decide at the close, fill at the next open, pay for every change</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<line x1="40.0" y1="110.0" x2="900.0" y2="110.0" stroke="#A0A0A0" stroke-width="2"/>
+<circle cx="60.0" cy="110.0" r="9" fill="#E7D4E8" stroke="#762A83" stroke-width="2"/>
+<text x="60.0" y="82.0" font-size="17" fill="#808080" text-anchor="middle" font-weight="600">close of t</text>
+<text x="60.0" y="146.0" font-size="16" fill="#808080" text-anchor="middle">decide wₜ</text>
+<circle cx="330.0" cy="110.0" r="9" fill="#D9F0D3" stroke="#1B7837" stroke-width="2"/>
+<text x="330.0" y="82.0" font-size="17" fill="#808080" text-anchor="middle" font-weight="600">open of t+1</text>
+<text x="330.0" y="146.0" font-size="16" fill="#808080" text-anchor="middle">buy or sell to wₜ</text>
+<circle cx="600.0" cy="110.0" r="9" fill="#D9F0D3" stroke="#1B7837" stroke-width="2"/>
+<text x="600.0" y="82.0" font-size="17" fill="#808080" text-anchor="middle" font-weight="600">open of t+2</text>
+<text x="600.0" y="146.0" font-size="16" fill="#808080" text-anchor="middle">next fill</text>
+<rect x="330.0" y="162.0" width="270.0" height="40.0" rx="8" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.2"/>
+<text x="465.0" y="188.0" font-size="16" fill="#222222" text-anchor="middle" font-weight="600">earns wₜ × (Oₜ₊₂ / Oₜ₊₁ − 1)</text>
+<rect x="660.0" y="20.0" width="330.0" height="72.0" rx="12" fill="#FAFAFA" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="676.0" y="48.0" font-size="16" fill="#222222" font-weight="600">cost: 5 bp × |wₜ − wₜ₋₁|</text>
+<text x="676.0" y="74.0" font-size="15" fill="#4A4A4A">cash to fully invested costs 0.05%</text>
+<text x="10.0" y="240.0" font-size="15" fill="#808080">The same rule applies to every strategy and to buy and hold, which is computed on exactly the same days.</text>
+</svg>

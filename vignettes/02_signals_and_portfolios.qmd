@@ -1,5 +1,5 @@
 ---
-title: "GLEAMS vignette 2: the signal suite, position sizing and risk limits"
+title: "GLEAMS vignette 2: the signal suite, sizing and risk"
 subtitle: "Comparative evaluation of every team method, predictive quality, multiple testing and volatility targeting"
 format:
   html:

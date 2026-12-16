@@ -1,5 +1,5 @@
 ---
-title: "GLEAMS vignette 1: getting started"
+title: "GLEAMS vignette 1: data and the team's main strategies"
 subtitle: "Data, the team's main strategies, out of sample evaluation and parameter changes"
 format:
   html:

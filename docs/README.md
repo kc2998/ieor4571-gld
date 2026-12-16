@@ -13,6 +13,9 @@ in `gleams_plan.md`.
 | `gleams_plan.md` | Design of the toolkit: organizing principle, repository layout, pipeline, signal and portfolio interfaces, relocation of former files |
 | `parameters.md` | Every setting of every signal, portfolio, evaluation protocol and command, with defaults and effects |
 | `figure_plan.md` | Planned figures for the written report (not yet built) |
+| `SETUP.md` | Installation, data placement, rebuilding inputs, API keys |
+| `CONTRIBUTING.md` | Branches, where new code belongs, colours, commit authorship |
+| `figures/` | README figures and `make_readme_figures.py`, which draws them |
 
 ## Research notes
 

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1270 640" width="1270" height="640" font-family="Calibri, Carlito, 'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>GLEAMS pipeline: data, signals, portfolio and evaluation</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#8C8C8C"/></marker></defs>
+<rect x="22.0" y="14.0" width="1236.0" height="150.0" rx="16" fill="#1B7837" stroke="#5AAE61" stroke-width="1.5" fill-opacity="0.1"/>
+<rect x="40.0" y="26.0" width="401.0" height="29.0" rx="14.5" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.2"/>
+<text x="240.5" y="46.5" font-size="17" fill="#1B7837" text-anchor="middle" font-weight="600">data: one MarketData object, gleams.data</text>
+<rect x="40.0" y="68.0" width="208.0" height="80.0" rx="12" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="144.0" y="104.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">sources</text>
+<text x="144.0" y="130.0" font-size="16" fill="#4A4A4A" text-anchor="middle">prices, FRED, news</text>
+<rect x="288.0" y="68.0" width="208.0" height="80.0" rx="12" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="392.0" y="104.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">fetch</text>
+<text x="392.0" y="130.0" font-size="16" fill="#4A4A4A" text-anchor="middle">download scripts</text>
+<rect x="536.0" y="68.0" width="208.0" height="80.0" rx="12" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="640.0" y="104.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">build</text>
+<text x="640.0" y="130.0" font-size="16" fill="#4A4A4A" text-anchor="middle">panel, factors, tone</text>
+<rect x="784.0" y="68.0" width="208.0" height="80.0" rx="12" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="888.0" y="104.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">load</text>
+<text x="888.0" y="130.0" font-size="16" fill="#4A4A4A" text-anchor="middle">MarketData</text>
+<rect x="1032.0" y="68.0" width="208.0" height="80.0" rx="12" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="1136.0" y="104.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">check</text>
+<text x="1136.0" y="130.0" font-size="16" fill="#4A4A4A" text-anchor="middle">coverage, manifest</text>
+<line x1="252" y1="108" x2="282" y2="108" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="500" y1="108" x2="530" y2="108" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="748" y1="108" x2="778" y2="108" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="996" y1="108" x2="1026" y2="108" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="1136" y1="164" x2="1136" y2="196" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="22.0" y="200.0" width="1236.0" height="150.0" rx="16" fill="#762A83" stroke="#9970AB" stroke-width="1.5" fill-opacity="0.1"/>
+<rect x="40.0" y="212.0" width="610.0" height="29.0" rx="14.5" fill="#E7D4E8" stroke="#762A83" stroke-width="1.2"/>
+<text x="345.0" y="232.4" font-size="17" fill="#762A83" text-anchor="middle" font-weight="600">signals: score in [−1, 1] and weight in [0, 1], gleams.signals</text>
+<rect x="40.0" y="254.0" width="208.0" height="80.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="144.0" y="290.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">trend, volatility</text>
+<text x="144.0" y="316.0" font-size="16" fill="#4A4A4A" text-anchor="middle">Vanessa</text>
+<rect x="288.0" y="254.0" width="208.0" height="80.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="392.0" y="290.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">macro</text>
+<text x="392.0" y="316.0" font-size="16" fill="#4A4A4A" text-anchor="middle">Siyuan</text>
+<rect x="536.0" y="254.0" width="208.0" height="80.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="640.0" y="290.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">ARIMA</text>
+<text x="640.0" y="316.0" font-size="16" fill="#4A4A4A" text-anchor="middle">Fei</text>
+<rect x="784.0" y="254.0" width="208.0" height="80.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="888.0" y="290.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">cross asset</text>
+<text x="888.0" y="316.0" font-size="16" fill="#4A4A4A" text-anchor="middle">Yutong</text>
+<rect x="1032.0" y="254.0" width="208.0" height="80.0" rx="12" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="1136.0" y="290.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">news, tops</text>
+<text x="1136.0" y="316.0" font-size="16" fill="#4A4A4A" text-anchor="middle">Vanessa, Kevin</text>
+<line x1="144" y1="350" x2="144" y2="392" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40.0" y="398.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="144.0" y="436.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">combine</text>
+<text x="144.0" y="462.0" font-size="16" fill="#4A4A4A" text-anchor="middle">equal, factor, regime</text>
+<rect x="288.0" y="398.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="392.0" y="436.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">size</text>
+<text x="392.0" y="462.0" font-size="16" fill="#4A4A4A" text-anchor="middle">long or cash, vol</text>
+<rect x="536.0" y="398.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="640.0" y="436.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">risk</text>
+<text x="640.0" y="462.0" font-size="16" fill="#4A4A4A" text-anchor="middle">bounds, drawdown</text>
+<rect x="784.0" y="398.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="888.0" y="436.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">protocols</text>
+<text x="888.0" y="462.0" font-size="16" fill="#4A4A4A" text-anchor="middle">walk forward, splits</text>
+<rect x="1032.0" y="398.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="1136.0" y="436.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">inference</text>
+<text x="1136.0" y="462.0" font-size="16" fill="#4A4A4A" text-anchor="middle">SPA, quality</text>
+<line x1="252" y1="440" x2="282" y2="440" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="500" y1="440" x2="530" y2="440" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="748" y1="440" x2="778" y2="440" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="996" y1="440" x2="1026" y2="440" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<line x1="1136" y1="482" x2="1136" y2="526" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1032.0" y="532.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5"/>
+<text x="1136.0" y="570.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">results</text>
+<text x="1136.0" y="596.0" font-size="16" fill="#4A4A4A" text-anchor="middle">tables, tearsheets</text>
+<line x1="640" y1="482" x2="640" y2="526" stroke="#8C8C8C" stroke-width="2" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<rect x="536.0" y="532.0" width="208.0" height="84.0" rx="12" fill="#F2F2F2" stroke="#A0A0A0" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="640.0" y="570.0" font-size="21" fill="#222222" text-anchor="middle" font-weight="600">execute</text>
+<text x="640.0" y="596.0" font-size="16" fill="#4A4A4A" text-anchor="middle">deferred</text>
+<rect x="40.0" y="548.0" width="26.0" height="22.0" rx="5" fill="#D9F0D3" stroke="#1B7837" stroke-width="1.5"/>
+<text x="80.0" y="565.0" font-size="18" fill="#808080">data stage</text>
+<rect x="40.0" y="584.0" width="26.0" height="22.0" rx="5" fill="#E7D4E8" stroke="#762A83" stroke-width="1.5"/>
+<text x="80.0" y="601.0" font-size="18" fill="#808080">a team member's method</text>
+</svg>
