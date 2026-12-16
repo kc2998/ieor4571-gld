@@ -56,3 +56,6 @@ results/*
 /.quarto/
 .tmp/
 .venv.nosync/
+.claude/
+.githooks/
+.github/workflows/

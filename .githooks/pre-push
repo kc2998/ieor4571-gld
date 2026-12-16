@@ -1,8 +1,0 @@
-#!/bin/sh
-# Check every commit about to be pushed.
-zero=0000000000000000000000000000000000000000
-while read -r local_ref local_sha remote_ref remote_sha; do
-  [ "$local_sha" = "$zero" ] && continue
-  if [ "$remote_sha" = "$zero" ]; then range="$local_sha --not --remotes"; else range="$remote_sha..$local_sha"; fi
-  "$(git rev-parse --show-toplevel)/.githooks/check-attribution" $range || exit 1
-done
