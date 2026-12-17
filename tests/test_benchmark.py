@@ -79,6 +79,38 @@ def test_no_look_ahead(preset):
     assert s.position(a, fa).between(0, 1).all() and s.score(a, fa).between(-1, 1).all()
 
 
+def test_news_event_selection_purges_incomplete_training_labels():
+    """Changing prices outside a training mask cannot change a selected news rule."""
+    from gleams.features.news_topics import NEWS_FEATURES
+
+    idx = PRICES.index
+    rng = np.random.default_rng(12)
+    news = pd.DataFrame(rng.uniform(size=(len(idx), len(NEWS_FEATURES))), index=idx,
+                        columns=NEWS_FEATURES)
+    news["news_available"] = True
+    train = pd.Series((idx >= "2019-01-01") & (idx < "2022-01-01"), index=idx)
+    shocked_prices = _shocked("2022-01-01")
+    future = shocked_prices.index >= "2022-01-01"
+    shocked_prices.loc[future, ["Open", "High", "Low", "Close"]] *= 0.01
+    shocked_prices["Close"] = shocked_prices["Close"].round(2)
+    data_a = MarketData(PRICES.copy(), news=news)
+    data_b = MarketData(shocked_prices, news=news.copy())
+    signal_ = signal("news_event_buy")
+    fit_a = signal_.fit(data_a, train)
+    fit_b = signal_.fit(data_b, train)
+    assert fit_a["rule"] == fit_b["rule"]
+    assert fit_a["selection_annual_mean"] == pytest.approx(fit_b["selection_annual_mean"])
+    from gleams.portfolio.combine import _purged
+    purged = train & ~_purged(train, span=3)
+    assert purged.sum() == 2
+    assert purged.index[purged].tolist() == idx[train.to_numpy()][-2:].tolist()
+    leave_year_out = pd.Series((idx.year <= 2019) | (idx.year >= 2023), index=idx)
+    gap_purged = leave_year_out & ~_purged(leave_year_out, span=3)
+    assert gap_purged.index[gap_purged].tolist() == \
+        idx[(leave_year_out & (idx.year == 2019)).to_numpy()][-2:].tolist() + \
+        idx[leave_year_out.to_numpy()][-2:].tolist()
+
+
 @pytest.mark.parametrize("combine", ["equal", "inverse_vol", "factor", "regime"])
 def test_portfolio_fits_on_training_days_only(combine):
     """Ensemble weights must not move when prices after the training period change."""

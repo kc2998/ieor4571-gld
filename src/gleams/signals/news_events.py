@@ -89,6 +89,7 @@ NEWS_EVENTS_DEFAULTS = dict(
 
 def _news_fit(data, train, action, threshold_share, min_events, min_news_days):
     from gleams.backtest.engine import decision_returns
+    from gleams.portfolio.combine import _purged
     f = data.news
     days = train & f["news_available"]
     idx = days[days].index
@@ -96,7 +97,7 @@ def _news_fit(data, train, action, threshold_share, min_events, min_news_days):
         return {"rule": None, "reason": f"fewer than {min_news_days} training days with news"}
     cut = idx[int(len(idx) * threshold_share)]
     early = days & (days.index < cut)
-    late = days & (days.index >= cut)
+    late = days & (days.index >= cut) & _purged(train, span=3)
     _, rules = all_rules(f, early)
     best, best_mean = None, -np.inf
     for name, rule in rules.items():
@@ -105,7 +106,7 @@ def _news_fit(data, train, action, threshold_share, min_events, min_news_days):
         if onsets(rule["fired"], early) < min_events or onsets(rule["fired"], late) < min_events:
             continue
         r = decision_returns(data.prices, rule["pos"], execution="open").iloc[:, 0]
-        m = r.loc[late.to_numpy()].mean()
+        m = r.loc[late.reindex(r.index, fill_value=False)].mean()
         if m > best_mean:
             best, best_mean = name, m
     if best is None:

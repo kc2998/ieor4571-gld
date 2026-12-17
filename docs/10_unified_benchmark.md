@@ -63,7 +63,7 @@ protocol. What each method fits:
 | V1 / V2, EWMA or GARCH | median forecast vol (V1 threshold), realized vol (V2 target) |
 | Macro rules (4) | nothing; rebalanced every 5 sessions as in Siyuan's primary version |
 | GBDT (3 feature groups x 1d, 5d) | the classifier, on training rows whose label window is all training days |
-| News event buy / sell | thresholds on the first 4/7 of training days with news, the rule on the last 3/7 |
+| News event buy / sell | thresholds on the first 4/7 of training days with news, the rule on eligible later training days with news; a three-session rolling purge ensures each two-session open-to-open selection return ends inside training, including across leave-one-year-out gaps |
 
 To add a method (ARIMA, top detection, anything), write `strategies()` in a new module
 and list it in `src/gleams/signals/__init__.py`.

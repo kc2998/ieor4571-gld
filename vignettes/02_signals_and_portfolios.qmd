@@ -32,6 +32,10 @@ The evaluation below uses the recent window (2016 onward), the only period in wh
 input exists. Strategies are compared under all three protocols, and buy and hold is
 added automatically.
 
+Headline event rules select among candidates only where the two-session open-to-open return
+ends inside the training mask. This also excludes dates whose return interval overlaps a
+leave-one-year-out test gap.
+
 ```{python}
 suite = gl.suite("fast")
 bench = gl.benchmark(suite, data, window="recent", spa_reps=500)

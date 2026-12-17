@@ -74,7 +74,7 @@ GLD weight in $[0, 1]$.
 |---|---|---|
 | `action` | `"buy"` | `"buy"`: in cash by default, long for $H$ sessions after a headline factor fires. `"sell"`: long by default, in cash for $H$ sessions after a firing. |
 | `threshold_share` | `4/7` | Share of the training days with news used to set firing thresholds; the remainder selects the best of 208 candidate rules. |
-| `min_events` | `10` | Minimum number of firings, in each part of the training data, for a rule to be eligible. |
+| `min_events` | `10` | Minimum number of firings, in each part of the training data, for a rule to be eligible. Selection days must also have a complete open-to-open return within the fold's training mask; the final two training sessions are purged, including at gaps such as leave-one-year-out folds. |
 | `min_news_days` | `250` | If fewer training days contain news, no rule is selected and the signal keeps its default position. |
 
 ### `macro_rules` (Siyuan Yang)
