@@ -130,6 +130,9 @@ matches the members' original studies, and leaving one year out at a time checks
 holds up across years. Every protocol runs on the full window, from 2005, or the recent window,
 from 2016, when every input exists.
 
+Headline event rules are selected only on training dates whose two-session open-to-open outcome
+ends inside the training mask, including around leave-one-year-out test gaps.
+
 ![Evaluation protocols](docs/figures/step_protocols.svg)
 
 ### Inference and outputs
