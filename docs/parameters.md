@@ -176,6 +176,19 @@ used wherever a signal can.
 | `drawdown_weight` | `0.0` | Weight held after the drawdown limit is triggered. |
 | `cooldown` | `20` | Number of sessions for which the reduced weight is held. |
 
+## Volatility study inference
+
+These settings belong to the separate [walk-forward study](../studies/volatility_timing/README.md#shared-walk-forward-significance-extension), not to `gl.benchmark` or `gleams.yaml`.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `reps` | `5000` | Paired bootstrap draws per rule and resampling scheme in `paired_inference`. |
+| `seed` | `20261201` | One reproducible random stream, shared across schemes and rules in input column order. |
+| Stationary mean blocks | `10, 20, 60` | Mean block lengths in sessions, fixed to the original study design. |
+| Quarterly blocks | calendar quarters | Resample calendar quarters with replacement, retaining the shared bootstrap helper's truncation convention. |
+| Intervals | 95% percentile | Marginal intervals for annual arithmetic return, Sharpe and drawdown differences. Fixed fits, no multiplicity adjustment. |
+| `--output` | `results/volatility_timing/gleams/` | Output directory for `gleams_significance.py`. Native fold costs are retained; a separate stitched-cost diagnostic is saved. |
+
 ## Functions
 
 | Call | Arguments | Returns |
@@ -193,6 +206,8 @@ used wherever a signal can.
 | `gl.attribution(result, protocol)` | | alpha and beta relative to GLD for each strategy |
 | `gl.run_experiment(path)` | experiment file | `Result`, saved with a run record |
 | `gl.fetch(source)`, `gl.build(step)` | see `gleams fetch --help`, `gleams build --help` | |
+| `gleams.evaluate.volatility_inference.paired_inference(returns, reps=5000, seed=20261201)` | Complete, finite returns on identical increasing dates, benchmark column `Buy and hold` | Long interval table and bootstrap draws keyed by `(scheme, rule)` |
+| `gleams.plot.volatility_intervals.volatility_intervals(table, path)` | Paired interval table and image destination | Saves the stationary-block-20 interval figure |
 
 ## Experiment files (`experiments/*.yaml`)
 
