@@ -143,6 +143,10 @@ search alone would produce. Each run also measures how well each score predicts 
 before any trading, splits each strategy's return into exposure to gold and the rest, and saves
 its tables with a record of the code version, data hashes and package versions used.
 
+The [volatility-timing study](studies/volatility_timing/README.md#shared-walk-forward-significance-extension)
+adds paired block-bootstrap intervals for V1/V2 differences from buy and hold in annual mean
+return, Sharpe and maximum drawdown on the shared recent walk-forward paths.
+
 ![Inference and outputs](docs/figures/step_inference.svg)
 
 ## Installation
