@@ -14,3 +14,7 @@
 **Outputs.** `results/news_regimes/` (not under version control). Results are reported in `report/sections/news_regimes_results.md`.
 
 **Package equivalent.** presets `news_event_buy`, `news_event_sell`. The regime switch is not yet part of the package.
+
+The package selects an event rule only on training dates whose two-session open-to-open outcome
+also ends inside the training mask. This purges the final two training sessions and dates whose
+holding interval would cross a leave-one-year-out test gap.
