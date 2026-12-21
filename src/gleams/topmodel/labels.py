@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .data import zigzag
+from .data import zigzag, zigzag_confirmed
 
 
 def tops_table(close: pd.Series, F: pd.DataFrame, pct: float = 0.05, start: str = "2006-10-20") -> pd.DataFrame:
@@ -44,3 +44,35 @@ def lead_label(index: pd.DatetimeIndex, top_weeks, before: int = 2) -> pd.Series
 def candidate_weeks(W: pd.DataFrame, index: pd.DatetimeIndex, near: float = 0.06, window: int = 13) -> pd.Series:
     """Weeks within `near` of the trailing `window`-week high: the only weeks a top model scores."""
     return (W.c >= W.c.rolling(window).max() * (1 - near)).reindex(index).fillna(False)
+
+
+def label_known(index: pd.DatetimeIndex, close: pd.Series, pct: float = 0.05, big: float = 0.10,
+                before: int = 2) -> pd.Series:
+    """Date on which each week's lead label became final, so that a fit uses only labels known at fit time.
+
+    The label of week t depends on the tops dated in the next `before` weeks and on whether each one's fall reached
+    `big`. The set of tops in that window is final once any turn is confirmed after the window ends, and a top's
+    outcome is final when its fall reaches `big` (label 1) or when the following bottom is confirmed with a smaller
+    fall (label 0). Weeks whose label is not yet final at the end of the data get NaT."""
+    piv = zigzag_confirmed(close, pct)
+    kinds = [k for k, _, _ in piv]; dates = [d for _, d, _ in piv]; conf = pd.DatetimeIndex([c for _, _, c in piv])
+    resolved = {}
+    for n, (k, d, c) in enumerate(piv):
+        if k != "top":
+            continue
+        hit = close.loc[d:][close.loc[d:] <= close[d] * (1 - big)]
+        nxt_bottom = conf[n + 1] if n + 1 < len(piv) else pd.NaT
+        resolved[d] = hit.index[0] if len(hit) and (pd.isna(nxt_bottom) or hit.index[0] <= nxt_bottom) else nxt_bottom
+    out = pd.Series(pd.NaT, index=index, dtype="datetime64[ns]")
+    for t in index:
+        end = t + pd.Timedelta(weeks=before)
+        after = conf[conf > end]
+        if not len(after):
+            continue
+        known = after[0]
+        for k, d in zip(kinds, dates):
+            if k == "top" and t < d <= end:
+                r = resolved.get(d, pd.NaT)
+                known = pd.NaT if pd.isna(r) else max(known, r)
+        out[t] = known
+    return out

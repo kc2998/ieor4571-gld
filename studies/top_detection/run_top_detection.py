@@ -30,7 +30,7 @@ from gleams.paths import REPO_ROOT, RESULTS
 from gleams.topmodel.cv import cv_predict, evaluate_tops, folds, mean_prauc, shift_null
 from gleams.topmodel.data import episodes, load_gld_daily, weekly_bars
 from gleams.topmodel.features import price_features
-from gleams.topmodel.labels import candidate_weeks, lead_label, tops_table
+from gleams.topmodel.labels import candidate_weeks, label_known, lead_label, tops_table
 from gleams.topmodel.news import FINBERT, _headline_embeddings, fit_head, head_direction, load_gold_articles, weekly_headline_embeddings
 from gleams.topmodel.selection import nested_bayes
 from gleams.topmodel.strategy import backtest, buy_and_hold, past_percentile, walk_forward_news, walk_forward_price
@@ -103,7 +103,8 @@ def main(quick: bool = False) -> None:
 
     # 4. walk-forward signals and the strategy
     big = T[T.decline <= -0.10]; y_big = lead_label(F.index, big.week).where(cand)
-    p_big, kept_by_year = walk_forward_price(F, y_big, ep, cand, range(2011, 2027))
+    known = label_known(F.index, d.Close)  # a label is used only once its top's outcome was final
+    p_big, kept_by_year = walk_forward_price(F, y_big, ep, cand, range(2011, 2027), known=known)
     sig_big = (past_percentile(p_big) >= 0.90).fillna(False)
     spr = F.spr; ret = W.c.reindex(F.index).pct_change().fillna(0); sell_spr = spr > 0.12
     rows, curves = [], {}

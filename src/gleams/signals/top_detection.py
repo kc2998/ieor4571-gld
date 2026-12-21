@@ -33,7 +33,7 @@ TOP_DEFAULTS = dict(
     drift=0.05,             # weekly drift back toward full exposure
     rebuy=True,             # back to full exposure after a new 4 week closing high
     first_year=2011,        # first year the top model scores
-    gap_weeks=13,           # label delay before each yearly fit
+    gap_weeks=13,           # label delay before each yearly fit (labels must also be final, label_known)
     cache=True,
 )
 
@@ -41,7 +41,7 @@ TOP_DEFAULTS = dict(
 def _weekly(data, first_year, gap_weeks, use_model, q, cache):
     from gleams.topmodel.data import episodes, weekly_bars
     from gleams.topmodel.features import price_features
-    from gleams.topmodel.labels import candidate_weeks, lead_label, tops_table
+    from gleams.topmodel.labels import candidate_weeks, label_known, lead_label, tops_table
     from gleams.topmodel.strategy import past_percentile, walk_forward_price
 
     d = data.prices
@@ -56,9 +56,12 @@ def _weekly(data, first_year, gap_weeks, use_model, q, cache):
             cand = candidate_weeks(W, F.index)
             big = T[T.decline <= -0.10]
             y = lead_label(F.index, big.week).where(cand)
-            p, _ = walk_forward_price(F, y, ep, cand, range(first_year, F.index[-1].year + 1), gap=gap_weeks)
+            known = label_known(F.index, d.Close)
+            p, _ = walk_forward_price(F, y, ep, cand, range(first_year, F.index[-1].year + 1), gap=gap_weeks,
+                                      known=known)
             return p.rename("p")
-        p = cached(data, "top_model", dict(first_year=first_year, gap=gap_weeks), compute, enabled=cache)
+        p = cached(data, "top_model", dict(first_year=first_year, gap=gap_weeks, labels="confirmed"), compute,
+                   enabled=cache)
         out["top_call"] = (past_percentile(p) >= q).fillna(False)
     else:
         out["top_call"] = False
