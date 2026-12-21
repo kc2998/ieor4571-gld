@@ -40,6 +40,25 @@ def zigzag(close: pd.Series, pct: float = 0.08) -> list[tuple[str, pd.Timestamp]
     return piv
 
 
+def zigzag_confirmed(close: pd.Series, pct: float = 0.08) -> list[tuple[str, pd.Timestamp, pd.Timestamp]]:
+    """zigzag with the date each turn became known: (kind, turn date, confirmation date).
+
+    A top is confirmed on the first close `pct` below it and a bottom on the first close `pct` above it. The next turn
+    can only be dated on or after the previous confirmation, so once a turn is confirmed after some date d, the set of
+    turns dated before d is final."""
+    v = close.values; piv = []; mode = None; hi = lo = 0
+    for i in range(1, len(v)):
+        if mode in (None, "up"):
+            if v[i] > v[hi]: hi = i
+            if v[i] <= v[hi] * (1 - pct):
+                piv.append(("top", close.index[hi], close.index[i])); mode = "down"; lo = i; continue
+        if mode in (None, "down"):
+            if v[i] < v[lo]: lo = i
+            if v[i] >= v[lo] * (1 + pct):
+                piv.append(("bottom", close.index[lo], close.index[i])); mode = "up"; hi = i
+    return piv
+
+
 def episodes(index: pd.DatetimeIndex, close: pd.Series, pct: float = 0.08) -> pd.Series:
     """Episode id per week: from one 8% zigzag bottom to the next, so each episode holds one major rally and its top.
     CV folds are dealt whole episodes, so a held-out fold never shares a rally with training."""
